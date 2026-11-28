@@ -6,6 +6,8 @@ import { CDOT_VEHICLES } from "./vehicles";
 // confirming run) and the comparison of BrR's rating table, pasted back, with ALLCON's results.
 
 const f = (v: number, d = MAX_DECIMALS) => showNum(v, d);
+/** A load in klf as BrR takes it: a plain decimal, never powers of ten (0.035, not 3.5×10⁻²). */
+const klf = (v: number) => String(+v.toFixed(4));
 const ftin = (ft: number) => {
   const whole = Math.floor(ft + 1e-9);
   const inch = Math.round((ft - whole) * 12 * 8) / 8;
@@ -86,11 +88,14 @@ export function brrInputSheet(i: DtInputs, r: DtRating): BrrGroup[] {
     {
       title: "4. Components › Appurtenances, PS properties, stress limits",
       rows: [
-        ["Railing", `Custom rail, ${f(ld.railKlf, 4)} klf each side`, ""],
+        ["Railing", `Custom rail, ${klf(ld.railKlf)} klf each side`, ""],
         ...ld.sidewalks.map((x, j): BrrRow => [`${x.curb ? "Curb" : "Sidewalk"} ${j + 1}`, `${ftin(x.width)} wide × ${f(x.thk)}" concrete`, x.curb ? "Typical section, DC2; no pedestrian load, not mountable" : "Typical section, DC2"]),
-        r.solve.losses
-          ? ["PS properties: loss method", `Lump sum, ${f(r.solve.losses.total)} ksi`, "The item-by-item total (SSHB 9.16.2.1), entered as a lump sum so BrR uses the same effective prestress"]
-          : ["PS properties: loss method", `Lump sum, ${f(i.options.lossLumpSum)} ksi`, "SSHB 9.16.2.2"],
+        ...(r.solve.losses
+          ? ([
+              ["PS properties: loss method", "AASHTO (item by item)", `SSHB 9.16.2.1, as this package; BrR computes them from the same inputs (these calculations: ${f(r.solve.losses.total)} ksi in all). Or enter ${f(r.solve.losses.total)} ksi as a lump sum`],
+              ["PS properties: transfer stress ratio / time of transfer", `${m.lowRelaxation ? "0.69" : "0.63"} / 24 hr`, "Stress in the strands just after transfer, for f_cir (SSHB 9.16.2.1.2)"],
+            ] as BrrRow[])
+          : ([["PS properties: loss method", `Lump sum, ${f(i.options.lossLumpSum)} ksi`, "SSHB 9.16.2.2"]] as BrrRow[])),
         ["Jacking stress ratio", f(m.jackingRatio), ""],
         tensionIgnored(i)
           ? ["Final tension limit, girder (LFD)", "10 ksi", "Not rated, as this design was: a value high enough that tension never governs. Not a code provision; MBE 6B.5.3.3 requires the service stresses at inventory"]
@@ -108,6 +113,8 @@ export function brrInputSheet(i: DtInputs, r: DtRating): BrrGroup[] {
         ["DL1 / DL2 distribution", deck ? "Tributary area / uniformly to all girders" : "Tributary area", deck ? "DC1: girder and deck; DC2: rail, sidewalks, asphalt, utilities" : "Every dead load on the girder it sits on"],
         ["Girder spacing", u.layout ? G.spacings.map((x, k) => `bay ${k + 1}: ${f(x / 12, 4)} ft`).join("; ") : `${f(G.S_ft, 4)} ft (all bays)`, "Unit centerline to unit centerline"],
         ["Skew", `${f(i.skew)}°`, ""],
+        ...(r.solve.losses ? ([["Average humidity", `${f(i.options.humidity)}%`, "For the shrinkage loss (SSHB Figure 9.16.2.1.1)"]] as BrrRow[]) : []),
+        ["LFD distribution factors", "Compute from typical section", "As CDOT's B-17-DL model; check them against section 7 below"],
       ],
     },
     {
@@ -116,7 +123,7 @@ export function brrInputSheet(i: DtInputs, r: DtRating): BrrGroup[] {
         ["Deck", deck ? `${f(deck.thk)}" CIP concrete, composite` : "None", deck ? "Structural thickness: the full topping" : ""],
         ["Overall width", `${f(totalW / 12, 3)} ft = ${f(totalW, 1)} in`, `Edge to edge of the units; measured ${ftin(G.roadW)}`],
         ["Wearing surface", ld.asphalt > 0 ? `Asphalt, ${f(ld.asphalt)} in, ${f(ld.asphaltPcf)} pcf` : "None", deck ? "DC2" : "DC1"],
-        ["Railings", `Left and right, ${f(ld.railKlf, 4)} klf`, deck ? "DC2" : "DC1"],
+        ["Railings", `Left and right, ${klf(ld.railKlf)} klf`, deck ? "DC2" : "DC1"],
         ...(sw
           ? ([
               ["Travelway, model 1", `Curb to curb, ${f(i.roadway.curbToCurb, 3)} ft`, `Curb faces ${f(i.roadway.curbFaceOffset)}" in from each edge${r.ped.pedKlf > 0 ? "; with pedestrian load" : ""}`],
@@ -130,9 +137,9 @@ export function brrInputSheet(i: DtInputs, r: DtRating): BrrGroup[] {
       rows: [
         ...(deck
           ? ld.utilities.length
-            ? ([["Utilities", `${f(ld.utilities.reduce((a, x) => a + x.klf, 0) / u.count, 4)} klf on every girder, DC2`, ld.utilities.map((x) => x.desc).join("; ")]] as BrrRow[])
+            ? ([["Utilities", `${klf(ld.utilities.reduce((a, x) => a + x.klf, 0) / u.count)} klf on every girder, DC2`, ld.utilities.map((x) => x.desc).join("; ")]] as BrrRow[])
             : []
-          : ld.utilities.map((x): BrrRow => [`Distributed member load, G${x.unit}`, `${f(x.klf, 4)} klf, DC1, full length`, x.desc])),
+          : ld.utilities.map((x): BrrRow => [`Distributed member load, G${x.unit}`, `${klf(x.klf)} klf, DC1, full length`, x.desc])),
         ...(ld.diaphragmKip ? ([["Diaphragm", `${f(ld.diaphragmKip)} kip per girder at midspan, DC1`, ""]] as BrrRow[]) : []),
         ...(sw
           ? ([
@@ -142,13 +149,13 @@ export function brrInputSheet(i: DtInputs, r: DtRating): BrrGroup[] {
             ] as BrrRow[])
           : []),
         ["Member alternative", "Prestressed concrete tee beam, schedule based", ""],
-        ["Beam details", "Force and eccentricity only", harp ? `Harped at ${f(harp.at * 10, 1)}/10 span (standard plans)` : "Straight strands"],
-        ["Force (jacking), all girders", `${f(s.Pj, 1)} kip`, `${f(s.nStrands, 2)} strands × ${f(m.aps, 4)} in² × ${f(s.fpj, 1)} ksi`],
-        ["Strand CG at midspan / left / right", harp ? `${f(harp.mid, 2)} / ${f(harp.end, 2)} / ${f(harp.end, 2)} in` : `${f(s.cg, 2)} / ${f(s.cg, 2)} / ${f(s.cg, 2)} in`, "From the bottom"],
+        ["Strand layout", "P and e only", `${harp ? `Harped at ${f(harp.at * 10, 1)}/10 span (standard plans)` : "Straight strands"}; the shape's strand grid isn't used`],
+        ["P (jacking force), every member, exterior included", `${f(s.Pj, 3)} kip`, `${f(s.nStrands, 2)} strands × ${f(m.aps, 4)} in² × ${f(s.fpj, 1)} ksi${i.options.roundStrands && i.prestress.mode === "back-calculate" ? ", rounded down to the kip" : ""}`],
+        ["CG of strands from the bottom: left end / mid span / right end", harp ? `${f(harp.end, 3)} / ${f(harp.mid, 3)} / ${f(harp.end, 3)} in` : `${f(s.cg, 3)} / ${f(s.cg, 3)} / ${f(s.cg, 3)} in`, harp ? "" : `Strands in rows of ${f(m.strandsPerRowPerStem * 2)} (${f(m.strandsPerRowPerStem)} per stem) from ${f(m.firstRow)} in, every ${f(m.rowSpacing)} in, filled from the bottom`],
         ["Overhang left / right", `${f(ovh, 1)} / ${f(ovh, 1)} in`, `Girder length ${ftin(i.structureLength)}`],
         ["LFD shear computation", i.options.checkShear ? "Compute (SSHB 9.20)" : "Ignore", i.options.checkShear ? "" : "BRM 1.4(O)"],
-        ...(dfInt ? ([[`LFD DF, interior`, `Single ${f(dfInt.dfSingle, 3)}; multi ${f(dfInt.dfMulti, 3)}`, r.condition.alone ? "As inspected, joints failed: enter as an override" : r.df.int.method === "sd" ? "SSHB 3.23.4.3, multi-beam S/D" : "SSHB Table 3.23.1"]] as BrrRow[]) : []),
-        [`LFD DF, exterior (G1, G${u.count})${mountable ? ", model 1" : ""}`, `Single ${f(dfExt.dfSingle, 3)}; multi ${f(dfExt.dfMulti, 3)}`, r.condition.alone ? "As inspected, joints failed: enter as an override" : "Lever rule"],
+        ...(dfInt ? ([[`LFD DF, interior`, `Single ${f(dfInt.dfSingle, 3)}; multi ${f(dfInt.dfMulti, 3)}`, r.condition.alone ? "As inspected, joints failed: enter as an override" : r.df.int.method === "sd" ? "SSHB 3.23.4.3, multi-beam S/D: enter as an override (BrR's torsion constant differs)" : "SSHB Table 3.23.1: BrR's computed value should match"]] as BrrRow[]) : []),
+        [`LFD DF, exterior (G1, G${u.count})${mountable ? ", model 1" : ""}`, `Single ${f(dfExt.dfSingle, 3)}; multi ${f(dfExt.dfMulti, 3)}`, r.condition.alone ? "As inspected, joints failed: enter as an override" : "Lever rule: BrR's computed value should match"],
         ...(dfMnt ? ([[`LFD DF, exterior, model 2`, `Single ${f(dfMnt.dfSingle, 3)}; multi ${f(dfMnt.dfMulti, 3)}`, r.condition.alone ? "As inspected, joints failed: enter as an override" : "Lever rule, wheel 2 ft from the rail"]] as BrrRow[]) : []),
         ...(r.condition.alone
           ? ([["LFD DF by girder, as inspected", r.girders.filter((g) => !g.name.includes("(")).map((g) => `${g.name} ${f(g.dfSingle, 2)}/${f(g.dfMulti, 2)}`).join("; "), "Single/multi; each unit carries the wheels on it"]] as BrrRow[])

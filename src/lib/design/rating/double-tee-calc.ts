@@ -211,7 +211,7 @@ function methodNote(i: DtInputs, r: ReturnType<typeof rateDoubleTee>, text: (t: 
   );
   if (back)
     text(
-      `No plans:- There are no design plans or shop drawings for this bridge. The geometry (${andList(["span", "number and spacing of units", "flange and stem dimensions", i.deck.present && "deck", "asphalt", curbs.length > 0 && "curbs", sw.length > 0 && "sidewalks", "railings", "diaphragms"])}) comes from ${records.length ? records.join(" and ") : "the field records"}. The material properties are those the BRM gives for a bridge built in ${i.bridge.yearBuilt}. Because the prestress is not known, it is back-calculated per BRM 1.7.2(A): it is the fewest${i.options.roundStrands ? " whole" : ""} strands that meet every condition of the original design, on every girder: ${andList([
+      `No plans:- There are no design plans or shop drawings for this bridge. The geometry (${andList(["span", "number and spacing of units", "flange and stem dimensions", i.deck.present && "deck", i.loads.asphalt > 0 && "asphalt", curbs.length > 0 && "curbs", sw.length > 0 && "sidewalks", "railings", "diaphragms"])}) comes from ${records.length ? records.join(" and ") : "the field records"}. The material properties are those the BRM gives for a bridge built in ${i.bridge.yearBuilt}. Because the prestress is not known, it is back-calculated per BRM 1.7.2(A): it is the fewest${i.options.roundStrands ? " whole" : ""} strands that meet every condition of the original design, on every girder: ${andList([
         `an ${designVehicleName(r.original.vehicle)} inventory rating factor of at least 1.0 for strength flexure`,
         "the cracking moment",
         i.options.solveForService && "the bottom tension within 6√f′c under the design vehicle",
@@ -381,6 +381,7 @@ export function dtRatingCalcLines(i: DtInputs, title: string, figures?: { sectio
   // 1. Materials
   // The calculations start a page.
   text("1. Materials", "subheading", true);
+  if (back) text(`The strands used from here on, ${num(s.nStrands, 9)} per unit, are back-calculated in section 7; sections 1 to 6 use that result.`, "note");
   m(`f'_{c}\\coloneq ${num(mt.fc)}\\mathrm{ksi}`, "Girder concrete");
   if (altFc)
     text(

@@ -211,7 +211,18 @@ function methodNote(i: DtInputs, r: ReturnType<typeof rateDoubleTee>, text: (t: 
   );
   if (back)
     text(
-      `No plans:- There are no design plans or shop drawings for this bridge. The geometry (${andList(["span", "number and spacing of units", "flange and stem dimensions", i.deck.present && "deck", "asphalt", curbs.length > 0 && "curbs", sw.length > 0 && "sidewalks", "railings", "diaphragms"])}) comes from ${records.length ? records.join(" and ") : "the field records"}. The material properties are those the BRM gives for a bridge built in ${i.bridge.yearBuilt}. Because the prestress is not known, it is back-calculated per BRM 1.7.2(A): it is set so that every girder's ${designVehicleName(r.original.vehicle)} inventory rating factor for strength flexure is at least 1.0${i.options.roundStrands ? ", then rounded up to whole strands" : ""}, ${i.options.solveWithOverlay ? "under the dead loads used in the rating, the asphalt included as original to the bridge" : "under the dead load of the original design, without the asphalt: an overlay added later is rated, not designed for, so it lowers the ratings"}.`,
+      `No plans:- There are no design plans or shop drawings for this bridge. The geometry (${andList(["span", "number and spacing of units", "flange and stem dimensions", i.deck.present && "deck", "asphalt", curbs.length > 0 && "curbs", sw.length > 0 && "sidewalks", "railings", "diaphragms"])}) comes from ${records.length ? records.join(" and ") : "the field records"}. The material properties are those the BRM gives for a bridge built in ${i.bridge.yearBuilt}. Because the prestress is not known, it is back-calculated per BRM 1.7.2(A): it is the fewest${i.options.roundStrands ? " whole" : ""} strands that meet every condition of the original design, on every girder: ${andList([
+        `an ${designVehicleName(r.original.vehicle)} inventory rating factor of at least 1.0 for strength flexure`,
+        "the cracking moment",
+        i.options.solveForService && "the bottom tension within 6√f′c under the design vehicle",
+        i.options.minSteel12 && "minimum steel",
+      ])}. The condition that needs the most strands sets the count, and the others are then met with room to spare: here ${{ strength: "strength flexure", cracking: "the cracking moment", tension: "the service tension", "min-steel": "minimum steel" }[r.solve.governs]} sets it, and the strength rating under the design's loads comes out at ${num(r.solve.govRF, 3)}, above the 1.0 it needs.${
+        i.loads.asphalt > 0
+          ? i.options.solveWithOverlay
+            ? " The asphalt is taken as original to the bridge, so it is in the design's dead load."
+            : " The asphalt is left out of the design's dead load: an overlay added later is rated, not designed for, so it lowers the ratings."
+          : ""
+      }`,
     );
   if (back) {
     text(
@@ -250,7 +261,7 @@ function methodNote(i: DtInputs, r: ReturnType<typeof rateDoubleTee>, text: (t: 
     }`,
   );
   text(
-    `Loads:- The dead loads are ${andList(["the self-weight", i.deck.present && "the deck", "asphalt", curbs.length > 0 && "curbs", sw.length > 0 && "sidewalks", "railings", i.loads.diaphragmKip && "diaphragms"])}. The live load on each girder uses the distribution factors calculated in section 6 (SSHB 3.23). ${
+    `Loads:- The dead loads are ${andList(["the self-weight", i.deck.present && "the deck", i.loads.asphalt > 0 && "asphalt", curbs.length > 0 && "curbs", sw.length > 0 && "sidewalks", "railings", i.loads.diaphragmKip && "diaphragms"])}. The live load on each girder uses the distribution factors calculated in section 6 (SSHB 3.23). ${
       sw.length
         ? i.loads.sidewalkMountable
           ? `Because the sidewalk is mountable, two cases are rated and the lower rating governs (BRM 1.4(T)): trucks between the curbs${i.loads.pedestrians ? ", with pedestrian load on the sidewalk (SSHB 3.14.1.1)" : ""}; and trucks on the sidewalk, without pedestrians.${i.loads.pedestrians ? " The other case of BRM 1.4(T), full pedestrian load without vehicles, is covered by the first: for the girders, vehicles and pedestrians together load them more than pedestrians alone." : ""}`
@@ -275,8 +286,16 @@ function methodNote(i: DtInputs, r: ReturnType<typeof rateDoubleTee>, text: (t: 
       }${cond.jointsFailed ? " The joints between the units no longer share load, so each unit carries the wheels that fit on it (the lever rule with a hinge at every joint) in place of the distribution of the original design." : ""} The ratings as designed and as inspected are compared after section ${back ? 10 : 9}.`,
     );
   }
+  // How BrR models the two sidewalk cases in one run: the exterior girders' factor entered as the
+  // trucks-on-sidewalk one, the interior girders with the pedestrians as a member load.
+  const walkCase = r.girders.find((q) => q.ext && isSidewalkTruckCase(q.name));
+  const brrExt = i.brrDf.extMulti ?? i.brrDf.extSingle;
+  const oneModel = !!(i.brrResults.trim() && walkCase && brrExt && Math.abs(brrExt - walkCase.dfMulti) <= 0.01 * walkCase.dfMulti);
+  const brrModel = oneModel
+    ? ` BrR is run as one model for the two sidewalk cases: the exterior girders' moment distribution factor is entered as the trucks-on-sidewalk value, ${num(walkCase!.dfMulti, 3)} (section 6), with no pedestrian load on them${r.ped.pedKlf > 0 ? `, and the interior girders carry the pedestrian load as a member load, ${num(r.ped.pedKlf * 1000, 1)} lb/ft each (BrR does not take it from the sidewalks of the typical section). BrR adds the pedestrian load to each vehicle's, so it is scaled with the rating factor; this package keeps it a fixed load, factored as live load, so BrR's interior ratings come out slightly lower` : ""}.`
+    : "";
   text(
-    `Results:- The rating summary lists the governing rating factor for each vehicle, and posting follows BRM 1.15.1.${i.brrResults.trim() ? " The BrR ratings and distribution factors are then compared with the hand calculations from this package; they are taken to agree when they are within 5% of each other. The ratings reported for the bridge (load rating summary, SIA) are BrR's, given in the comparison table; this package's values verify them." : ""}`,
+    `Results:- The rating summary lists the governing rating factor for each vehicle, and posting follows BRM 1.15.1.${i.brrResults.trim() ? ` The BrR ratings and distribution factors are then compared with the hand calculations from this package; they are taken to agree when they are within 5% of each other. The ratings reported for the bridge (load rating summary, SIA) are BrR's, given in the comparison table; this package's values verify them.${brrModel}` : ""}`,
   );
 }
 
@@ -433,7 +452,15 @@ export function dtRatingCalcLines(i: DtInputs, title: string, figures?: { sectio
         ? ""
         : outRange
           ? `, and the CDOH Double-T Standard (rev. 3-1-82) does not cover this bridge built in ${yr} with ${num(d)}" deep units on a ${Math.round(L)} ft span, against the standard's 34.5–45" units on 36–66 ft spans`
-          : `, and the bridge does not match the CDOH Double-T Standard (rev. 3-1-82): ${stdCheck.items.filter((q) => !q.ok).map((q) => `${q.label.toLowerCase()} ${q.bridge} (the standard's: ${q.standard})`).join("; ")}`;
+          : (() => {
+              // The girder section can match the standard while the bridge's layout doesn't: the standard's strands go with its layout.
+              const SECTION = ["Depth", "Top slab"];
+              const sectionOk = stdCheck.items.filter((q) => SECTION.includes(q.label) && q.ok).map((q) => q.label.toLowerCase());
+              const misses = stdCheck.items.filter((q) => !q.ok).map((q) => `${q.label.toLowerCase()} ${q.bridge} (the standard's: ${q.standard})`).join("; ");
+              return sectionOk.length
+                ? `, and the CDOH Double-T Standard (rev. 3-1-82) can't supply the strands: the units' ${andList(sectionOk)} match the standard's, but the bridge's layout doesn't (${misses}), and the standard sets its strands for its own layout`
+                : `, and the bridge does not match the CDOH Double-T Standard (rev. 3-1-82): ${misses}`;
+            })();
       text(
         `Strand location:- No plans or shop drawings exist${why}. The strands are taken as straight and placed in a grid filling the stems from the bottom: ${num(mt.strandsPerRowPerStem)} strands per row per stem, the first row ${num(mt.firstRow)} in above the bottom, rows at ${num(mt.rowSpacing)} in. For ${num(s.nStrands, 9)} strands this gives a centroid of ${num(s.cg, 3)} in.`,
         "note",
@@ -600,14 +627,31 @@ export function dtRatingCalcLines(i: DtInputs, title: string, figures?: { sectio
   // 7. Back-calculation of the prestress: the original design, under its own loads.
   if (back) {
     text("7. Back-calculation of the prestress: original design (BRM 1.7.2(A))", "subheading");
-    const sidewalkCase = isSidewalkTruckCase(g.name);
+    // The girder worked here: the one that sets the strands, when it has the worked girder's section and
+    // dead loads (so sections 2 to 5 hold for it); otherwise the worked girder itself.
+    const gGov = r.girders.find((q) => q.name === s.gov);
+    const near = (a: number, b: number) => Math.abs(a - b) <= 1e-9 * Math.max(1, Math.abs(a));
+    const twin =
+      !!gGov &&
+      gGov !== g &&
+      near(gGov.sec.A, g.sec.A) &&
+      near(gGov.sec.I, g.sec.I) &&
+      near(gGov.sec.yb, g.sec.yb) &&
+      near(gGov.csec?.Sb ?? 0, g.csec?.Sb ?? 0) &&
+      near(gGov.dlSolve.dc1, g.dlSolve.dc1) &&
+      near(gGov.dlSolve.dc2, g.dlSolve.dc2) &&
+      near(gGov.dlSolve.diaph, g.dlSolve.diaph) &&
+      near(gGov.dlNow.dc1 + gGov.dlNow.dc2, g.dlNow.dc1 + g.dlNow.dc2);
+    const gw = twin ? gGov! : g;
+    const PED = twin ? "M_{ped,0}" : "M_{ped}";
+    const sidewalkCase = isSidewalkTruckCase(gw.name);
     const asInspected = damagedHere || r.condition.alone;
     // What the original design had that the existing bridge's rating doesn't: no later overlay; its era's distribution.
-    const wAdded = g.dlNow.dc1 + g.dlNow.dc2 - (g.dlSolve.dc1 + g.dlSolve.dc2);
+    const wAdded = gw.dlNow.dc1 + gw.dlNow.dc2 - (gw.dlSolve.dc1 + gw.dlSolve.dc2);
     const overlayOut = wAdded > 1e-9;
-    const eraDf = Math.abs(g.dfSolve - g.dfMulti) > 1e-9;
+    const eraDf = Math.abs(gw.dfSolve - gw.dfMulti) > 1e-9;
     text(
-      `The strands are not known, so they are found from the original design: the fewest whole strands that meet every condition of a ${i.bridge.yearBuilt} design of these girders${overlayOut || eraDf ? `, under its own loads (${[overlayOut && "without the asphalt, an overlay added later", eraDf && "with its era's distribution"].filter(Boolean).join("; ")})` : ""}, with trucks between the curbs. Every girder is checked at every point; ${s.gov} governs. The working below is for ${g.name} at x = ${num(x, 2)} ft.`,
+      `The strands are not known, so they are found from the original design: the fewest whole strands that meet every condition of a ${i.bridge.yearBuilt} design of these girders${overlayOut || eraDf ? `, under its own loads (${[overlayOut && "without the asphalt, an overlay added later", eraDf && "with its era's distribution"].filter(Boolean).join("; ")})` : ""}, with trucks between the curbs. Every girder is checked at every point; ${s.gov} governs. The working below is for ${gw.name} at x = ${num(x, 2)} ft${twin ? `: it has the same section, prestress and dead loads as ${g.name}, the girder worked in sections 2 to 5, with its own distribution factor and pedestrian load` : ""}.`,
     );
     wheelHS();
     if (overlayOut) {
@@ -615,34 +659,43 @@ export function dtRatingCalcLines(i: DtInputs, title: string, figures?: { sectio
       m("M_{D2,0}\\coloneq M_{D2}-\\frac{w_{AS}\\cdot x\\cdot\\left(L-x\\right)}{2}=", "Superimposed dead load of the original design", "kip*ft");
     } else m("M_{D2,0}\\coloneq M_{D2}=", "Superimposed dead load of the original design", "kip*ft");
     m("M_{D,0}\\coloneq M_{D1}+M_{D2,0}=", "Dead load moment of the original design", "kip*ft");
-    if (eraDf) given(`DF_{m,0}\\coloneq ${num(g.dfSolve, 10)}`, "The original design's distribution factor (section 6)");
+    if (eraDf) given(`DF_{m,0}\\coloneq ${num(gw.dfSolve, 10)}`, "The original design's distribution factor (section 6)");
+    else if (twin && !gw.ext && interiorMethod(i) === "table" && near(gw.dfSolve, gw.S / 5.5))
+      m(`DF_{m,0}\\coloneq\\frac{${num(gw.S, 10)}\\mathrm{ft}}{5.5\\mathrm{ft}}=`, `${gw.name}, interior, two or more lanes: S/5.5 (SSHB Table 3.23.1)`);
+    else if (twin) given(`DF_{m,0}\\coloneq ${num(gw.dfSolve, 10)}`, `${gw.name}'s distribution factor, two or more lanes (SSHB 3.23)`);
     else m("DF_{m,0}\\coloneq DF_{m}=", "The same distribution factor as the existing bridge's");
+    if (twin) {
+      if (gw.pedKlf > 0) {
+        plf("w_{ped,0}", gw.pedKlf, `Pedestrian load on ${gw.name}: ${num(r.ped.pedPsf)} psf on ${num(r.ped.pedWidth, 2)} ft of sidewalk, shared by ${i.units.count} units (SSHB 3.14.1.1)`);
+        m("M_{ped,0}\\coloneq\\frac{w_{ped,0}\\cdot x\\cdot\\left(L-x\\right)}{2}=", "Pedestrian load moment", "kip*ft");
+      } else m(`M_{ped,0}\\coloneq0${kft}`, `No pedestrian load on ${gw.name}`);
+    }
     m("M_{L,0}\\coloneq M_{w,HS}\\cdot DF_{m,0}\\cdot\\left(1+I_m\\right)=", "Design live load moment", "kip*ft");
     // Strength under the design's loads.
-    m("RF_{0}\\coloneq\\frac{M_{nx}-1.3\\cdot M_{D,0}-2.17\\cdot M_{ped}}{2.17\\cdot M_{L,0}}=", "Strength: HS-20 inventory rating under the design's loads (MBE Eq. 6B.4.1-1)");
-    const md0 = ((g.dlSolve.dc1 + g.dlSolve.dc2) * x * (L - x)) / 2 + (g.dlSolve.diaph * Math.min(x, L - x)) / 2;
-    const rf0 = (Mnx - 1.3 * md0 - (2.17 * g.pedKlf * x * (L - x)) / 2) / (2.17 * llHS * g.dfSolve * (1 + r.impact));
+    m(`RF_{0}\\coloneq\\frac{M_{nx}-1.3\\cdot M_{D,0}-2.17\\cdot ${PED}}{2.17\\cdot M_{L,0}}=`, "Strength: HS-20 inventory rating under the design's loads (MBE Eq. 6B.4.1-1)");
+    const md0 = ((gw.dlSolve.dc1 + gw.dlSolve.dc2) * x * (L - x)) / 2 + (gw.dlSolve.diaph * Math.min(x, L - x)) / 2;
+    const rf0 = (Mnx - 1.3 * md0 - (2.17 * gw.pedKlf * x * (L - x)) / 2) / (2.17 * llHS * gw.dfSolve * (1 + r.impact));
     if (!sidewalkCase && !asInspected && rf0 >= 1 - 1e-6) m(ok("1", "RF_{0}"), "At least 1.0 (BRM 1.7.2(A))");
     // The design's service tension (the design's own limit), when the solve uses it.
     if (i.options.solveForService) {
       prestressAtX();
       pxShown = true;
       m("f_{t0}\\coloneq\\frac{6\\cdot\\sqrt{1000\\cdot\\frac{f'_{c}}{\\mathrm{ksi}}}}{1000}\\cdot\\mathrm{ksi}=", "The design's tension limit, 6√f′c psi (SSHB 9.15.2.2; 1973 Art. 1.6.6(B)(2))", "ksi");
-      m(`f_{b0}\\coloneq-\\frac{P_x}{A_g}-\\frac{P_x\\cdot e}{S_b}+\\frac{M_{D1}}{S_b}+\\frac{M_{D2,0}+M_{ped}+M_{L,0}}{${Sb2}}=`, "Bottom stress under the design's loads (tension positive)", "ksi");
+      m(`f_{b0}\\coloneq-\\frac{P_x}{A_g}-\\frac{P_x\\cdot e}{S_b}+\\frac{M_{D1}}{S_b}+\\frac{M_{D2,0}+${PED}+M_{L,0}}{${Sb2}}=`, "Bottom stress under the design's loads (tension positive)", "ksi");
       if (s.serviceMet && !asInspected) m(ok("f_{b0}", "f_{t0}"), "Within the design's tension limit");
     }
     // BRM 1.7.2: the steel for the greater of the factored moment and the cracking moment, girder by girder.
-    const cr = r.crack.find((c) => c.g === g.name)!;
+    const cr = r.crack.find((c) => c.g === gw.name)!;
     m("f_r\\coloneq0.24\\cdot\\sqrt{\\frac{f'_{c}}{\\mathrm{ksi}}}\\cdot\\mathrm{ksi}=", "Modulus of rupture, AASHTO LRFD 5.4.2.6 (SSHB 9.15.2.3: 7.5√f′c psi)", "ksi");
-    m(`M_{cr}\\coloneq f_r\\cdot ${g.csec ? "S_{bc}" : "S_b"}=`, `Cracking moment of ${g.name}, ${g.csec ? "composite" : "precast"} section`, "kip*ft");
-    given(`M_u\\coloneq ${num(cr.MuReq, 6)}${kft}`, `Factored moment of ${g.name} at midspan, 1.3·MD + 2.17·(ML(1 + I) + Mped), using the largest ${designVehicleName(r.original.vehicle)} moment`);
+    m(`M_{cr}\\coloneq f_r\\cdot ${gw.csec ? "S_{bc}" : "S_b"}=`, `Cracking moment of ${gw.name}, ${gw.csec ? "composite" : "precast"} section`, "kip*ft");
+    given(`M_u\\coloneq ${num(cr.MuReq, 6)}${kft}`, `Factored moment of ${gw.name} at midspan, 1.3·MD + 2.17·(ML(1 + I) + Mped), using the largest ${designVehicleName(r.original.vehicle)} moment`);
     m(
       ok("M_{cr}", "M_u"),
       s.crackGoverns ? "On at least one girder the cracking moment governs and sets the prestressing steel (BRM 1.7.2)" : "The factored moment exceeds the cracking moment on every girder, so it governs (BRM 1.7.2)",
     );
     // Minimum steel (SSHB 9.18.2.1): M*cr with the prestress and the staged dead load, at midspan.
-    if (i.options.minSteel12 && g.csec && !sidewalkCase && !asInspected) {
-      const Mdnc = (g.dlSolve.dc1 * (L / 2) * (L / 2)) / 2 + (g.dlSolve.diaph * (L / 2)) / 2;
+    if (i.options.minSteel12 && gw.csec && !sidewalkCase && !asInspected) {
+      const Mdnc = (gw.dlSolve.dc1 * (L / 2) * (L / 2)) / 2 + (gw.dlSolve.diaph * (L / 2)) / 2;
       m("f_{rs}\\coloneq\\frac{7.5\\cdot\\sqrt{1000\\cdot\\frac{f'_{c}}{\\mathrm{ksi}}}}{1000}\\cdot\\mathrm{ksi}=", "Modulus of rupture, 7.5√f′c psi (SSHB 9.15.2.3)", "ksi");
       m("f_{pe}\\coloneq\\frac{P_e}{A_g}+\\frac{P_e\\cdot e}{S_b}=", "Compression at the bottom from the effective prestress, at midspan", "ksi");
       given(`M_{dnc}\\coloneq ${num(Mdnc, 9)}${kft}`, "Dead load on the precast section alone at midspan (the unit and the deck placed on it)");
@@ -670,20 +723,20 @@ export function dtRatingCalcLines(i: DtInputs, title: string, figures?: { sectio
       const dF = Dtot - cgF;
       const fcF = deck ? deck.fc : mt.fc;
       const b1 = Math.max(0.65, Math.min(0.85, 0.85 - 0.05 * (fcF - 4)));
-      const rho = AsF / (g.sec.bf * dF);
+      const rho = AsF / (gw.sec.bf * dF);
       const fsu = mt.fpu * (1 - (mt.gammaStar / b1) * ((rho * mt.fpu) / fcF));
       // Eq. 9-17 and the rectangular section (9-13) hold for these strands, as for the solved ones.
       const rect = fseF >= 0.5 * mt.fpu && (1.4 * dF * rho * fsu) / fcF <= hf + 1e-9 && s.fsuValid && cap.type === "rectangular" && !cap.overReinforced;
       if (!rect) return null;
       const MnF = (AsF * fsu * dF * (1 - (0.6 * rho * fsu) / fcF)) / 12;
-      const md0 = ((g.dlSolve.dc1 + g.dlSolve.dc2) * x * (L - x)) / 2 + (g.dlSolve.diaph * Math.min(x, L - x)) / 2;
-      const mped = (g.pedKlf * x * (L - x)) / 2;
-      const mL0 = llHS * g.dfSolve * (1 + r.impact);
+      const md0 = ((gw.dlSolve.dc1 + gw.dlSolve.dc2) * x * (L - x)) / 2 + (gw.dlSolve.diaph * Math.min(x, L - x)) / 2;
+      const mped = (gw.pedKlf * x * (L - x)) / 2;
+      const mL0 = llHS * gw.dfSolve * (1 + r.impact);
       const rfF = (MnF - 1.3 * md0 - 2.17 * mped) / (2.17 * mL0);
       const P = P_at * fseF * AsF;
-      const Sb2v = g.csec ? g.csec.Sb : g.sec.Sb;
-      const m1 = (g.dlSolve.dc1 * x * (L - x)) / 2 + (g.dlSolve.diaph * Math.min(x, L - x)) / 2;
-      const fbF = -P / g.sec.A - (P * (g.sec.yb - cgF)) / g.sec.Sb + (m1 * 12) / g.sec.Sb + ((md0 - m1 + mped + mL0) * 12) / Sb2v;
+      const Sb2v = gw.csec ? gw.csec.Sb : gw.sec.Sb;
+      const m1 = (gw.dlSolve.dc1 * x * (L - x)) / 2 + (gw.dlSolve.diaph * Math.min(x, L - x)) / 2;
+      const fbF = -P / gw.sec.A - (P * (gw.sec.yb - cgF)) / gw.sec.Sb + (m1 * 12) / gw.sec.Sb + ((md0 - m1 + mped + mL0) * 12) / Sb2v;
       const failsT = i.options.solveForService && fbF > codeTension(mt.fc) + 1e-9;
       if (rfF >= 1 && !failsT) return null; // fails elsewhere, not here: the note says so
       return { AsF, cgF, fseF, showT: i.options.solveForService, rfF, failsT };
@@ -699,18 +752,18 @@ export function dtRatingCalcLines(i: DtInputs, title: string, figures?: { sectio
       m("\\rho_{p,f}\\coloneq\\frac{A_{ps,f}}{b\\cdot d_f}=");
       m("f_{su,f}\\coloneq f'_{s}\\cdot\\left(1-\\frac{\\gamma_{p}}{\\beta_1}\\cdot\\frac{\\rho_{p,f}\\cdot f'_{s}}{f'_{cf}}\\right)=", "SSHB Eq. 9-17", "ksi");
       m("M_{n,f}\\coloneq A_{ps,f}\\cdot f_{su,f}\\cdot d_f\\cdot\\left(1-0.6\\cdot\\frac{\\rho_{p,f}\\cdot f_{su,f}}{f'_{cf}}\\right)=", "SSHB Eq. 9-13", "kip*ft");
-      m("RF_{0,f}\\coloneq\\frac{M_{n,f}-1.3\\cdot M_{D,0}-2.17\\cdot M_{ped}}{2.17\\cdot M_{L,0}}=", "Strength under the design's loads");
+      m(`RF_{0,f}\\coloneq\\frac{M_{n,f}-1.3\\cdot M_{D,0}-2.17\\cdot ${PED}}{2.17\\cdot M_{L,0}}=`, "Strength under the design's loads");
       m(ok("1", "RF_{0,f}"), fewerBlock.rfF < 1 ? "Below 1.0: not enough strands (expected NG)" : "Strength alone would be met");
       if (fewerBlock.showT) {
         m(`P_f\\coloneq ${P_at < 1 ? `${num(P_at, 10)}\\cdot ` : ""}f_{se,f}\\cdot A_{ps,f}=`, "Effective force at x", "kip");
         m("e_f\\coloneq y_b-y_{ps,f}=", "Eccentricity", "in");
-        m(`f_{b0,f}\\coloneq-\\frac{P_f}{A_g}-\\frac{P_f\\cdot e_f}{S_b}+\\frac{M_{D1}}{S_b}+\\frac{M_{D2,0}+M_{ped}+M_{L,0}}{${Sb2}}=`, "Bottom stress under the design's loads", "ksi");
+        m(`f_{b0,f}\\coloneq-\\frac{P_f}{A_g}-\\frac{P_f\\cdot e_f}{S_b}+\\frac{M_{D1}}{S_b}+\\frac{M_{D2,0}+${PED}+M_{L,0}}{${Sb2}}=`, "Bottom stress under the design's loads", "ksi");
         m(ok("f_{b0,f}", "f_{t0}"), fewerBlock.failsT ? "Above the design's tension limit: not enough strands (expected NG)" : "The tension limit would be met");
       }
     };
     text(
       `Result:- The strands are the fewest that meet every condition of the original design: strength, the cracking moment${parts.length ? `, and ${parts.join("; and ")}` : ""}. Here ${what} sets them: it needs ${num(s.nExact, 3)} strands, ${i.options.roundStrands ? `rounded up to ${num(s.nStrands, 9)}` : "unrounded"}. With them the lowest strength rating under the design's loads is ${num(s.govRF, 3)} (${s.gov})${fewer !== null ? `; with ${nF} strands it would be ${num(fewer, 3)}${s.governs === "tension" ? " and the design's tension limit would be exceeded" : ""}${fewerBlock ? " (worked below)" : ""}` : ""}.${
-        sidewalkCase ? ` The case worked here, ${g.name}, is not used to set the prestress: it is rated with it.` : ""
+        sidewalkCase ? ` The case worked here, ${gw.name}, is not used to set the prestress: it is rated with it.` : ""
       }${asInspected ? " The strands are set on the intact bridge; the damage then lowers the ratings." : ""}`,
       "note",
     );
@@ -719,7 +772,7 @@ export function dtRatingCalcLines(i: DtInputs, title: string, figures?: { sectio
     text(
       rl.ok
         ? `Release (a check, not a rating):- Just after transfer, with the prestress at ${num(rl.fi, 1)} ksi, the top tension is ${num(rl.top.top * 1000, 0)} psi (limit 7.5√f′ci = ${num(rl.topLim * 1000, 0)} psi) and the bottom compression ${num(rl.bottom.bottom, 3)} ksi (limit 0.60 f′ci = ${num(rl.botLim, 3)} ksi) (SSHB 9.15.2.1): a design with these strands was buildable.`
-        : `Release (a check, not a rating):- Just after transfer, with the prestress at ${num(rl.fi, 1)} ksi, ${rl.top.top > rl.topLim ? `the top tension, ${num(rl.top.top * 1000, 0)} psi at ${num(rl.top.x, 2)} ft, exceeds 7.5√f′ci = ${num(rl.topLim * 1000, 0)} psi` : ""}${rl.top.top > rl.topLim && rl.bottom.bottom > rl.botLim ? " and " : ""}${rl.bottom.bottom > rl.botLim ? `the bottom compression, ${num(rl.bottom.bottom, 3)} ksi at ${num(rl.bottom.x, 2)} ft, exceeds 0.60 f′ci = ${num(rl.botLim, 3)} ksi` : ""} (SSHB 9.15.2.1). A design with straight strands like these couldn't have been built, so the original likely had harped or debonded strands, a higher release strength, or a different layout: the assumed strand arrangement should be reviewed. A release strength of ${num(Math.max(rl.bottom.bottom / 0.6, ((rl.top.top * 1000) / 7.5) ** 2 / 1000), 2)} ksi would satisfy it. The release strength enters the ratings only through the elastic shortening loss, and the ratings govern away from the ends, where any practical layout has about the same strand centroid.`,
+        : `Release (a check, not a rating):- Just after transfer, with the prestress at ${num(rl.fi, 1)} ksi, ${rl.top.top > rl.topLim ? `the top tension, ${num(rl.top.top * 1000, 0)} psi at ${num(rl.top.x, 2)} ft, exceeds 7.5√f′ci = ${num(rl.topLim * 1000, 0)} psi` : ""}${rl.top.top > rl.topLim && rl.bottom.bottom > rl.botLim ? " and " : ""}${rl.bottom.bottom > rl.botLim ? `the bottom compression, ${num(rl.bottom.bottom, 3)} ksi at ${num(rl.bottom.x, 2)} ft, exceeds 0.60 f′ci = ${num(rl.botLim, 3)} ksi` : ""} (SSHB 9.15.2.1). A design with straight strands like these couldn't have been built, so the original likely had harped or debonded strands, a higher release strength, or a different layout; a release strength of ${num(Math.max(rl.bottom.bottom / 0.6, ((rl.top.top * 1000) / 7.5) ** 2 / 1000), 2)} ksi would satisfy it. This does not change the ratings, and no further action is needed: the release strength enters them only through the elastic shortening loss, and they govern away from the ends, where any practical layout has about the same strand centroid.`,
       "note",
     );
     // What else the back-calculation rests on: the asphalt left out, the pedestrians kept in.
@@ -733,7 +786,7 @@ export function dtRatingCalcLines(i: DtInputs, title: string, figures?: { sectio
 
   // HS-20 rating of the existing bridge (its loads and the current distribution).
   text(back ? `8. HS-20 rating of the existing bridge, ${g.name} at x` : `7. HS-20 rating of ${g.name} at x`, "subheading");
-  if (back) text("From here on the existing bridge is rated: the dead loads of section 5 (with the asphalt) and the distribution of section 6. These are its ratings, and they can be below the original design's.", "note");
+  if (back) text(`From here on the existing bridge is rated: the dead loads of section 5${i.loads.asphalt > 0 ? " (with the asphalt)" : ""} and the distribution of section 6. These are its ratings, and they can be below the original design's.`, "note");
   else wheelHS();
   m("M_{L,HS}\\coloneq M_{w,HS}\\cdot DF_{m}\\cdot\\left(1+I_m\\right)=", undefined, "kip*ft");
   if (kpt) {

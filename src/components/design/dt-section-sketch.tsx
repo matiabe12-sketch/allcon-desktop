@@ -80,7 +80,9 @@ export function DtSectionSketch({ inputs: i, layout, cg }: { inputs: DtInputs; l
   const right = geo[n - 1].x + half[n - 1].r;
   const W = right - left; // in, edge to edge of the units
   const measured = i.roadway.railToRail * 12;
-  const extra = Math.max(0, (measured - W) / 2); // the rail-to-rail width beyond the units, each side
+  // The measured width beyond the units, each side: the deck's overhang. Without a deck nothing could
+  // overhang, so the curbs and rails stay on the units.
+  const extra = deck > 0 ? Math.max(0, (measured - W) / 2) : 0;
   const x0 = left - extra;
   const x1 = right + extra;
 
@@ -156,8 +158,9 @@ export function DtSectionSketch({ inputs: i, layout, cg }: { inputs: DtInputs; l
 
       {/* Asphalt between the curbs or rails */}
       {asph > 0 && <rect x={X(roadL)} y={Y(surface + asph)} width={X(roadR) - X(roadL)} height={asph * sv} fill={ASPH} opacity="0.85" />}
-      {/* Deck */}
-      {deck > 0 && <rect x={X(left)} y={Y(surface)} width={X(right) - X(left)} height={deck * sv} fill={DECK} stroke={LINE} strokeWidth="0.8" />}
+      {/* Deck: out to out, so where the measured width is wider than the units it overhangs their
+          flanges and the curbs and rails sit on it */}
+      {deck > 0 && <rect x={X(edgeL)} y={Y(surface)} width={X(edgeR) - X(edgeL)} height={deck * sv} fill={DECK} stroke={LINE} strokeWidth="0.8" />}
       {/* Sidewalks */}
       {sidewalkBlocks.map((b, k) => (
         <rect key={k} x={X(b.xa)} y={Y(surface + b.thk)} width={X(b.xb) - X(b.xa)} height={b.thk * sv} fill={DECK} stroke={LINE} strokeWidth="0.8" />

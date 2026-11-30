@@ -56,7 +56,10 @@ const SHORT: Record<keyof typeof CHECK_LABEL, string> = {
   strand: "strand stress",
   "deck-compression": "deck compression",
 };
-const where = (g: string, check: keyof typeof CHECK_LABEL, x: number) => `${g}, ${SHORT[check]}, ${x.toFixed(2)} ft`;
+// "G1 (trucks on sidewalk)" is too long for the summary's columns: it's marked † and footnoted.
+const SIDEWALK_CASE = " (trucks on sidewalk)";
+const girderMark = (g: string) => (g.endsWith(SIDEWALK_CASE) ? `${g.slice(0, -SIDEWALK_CASE.length)}†` : g);
+const where = (g: string, check: keyof typeof CHECK_LABEL, x: number) => `${girderMark(g)}, ${SHORT[check]}, ${x.toFixed(2)} ft`;
 
 /** The rating summary: each CDOT vehicle's inventory and operating ratings, where each governs, and posting. */
 export function RatingSummaryTable({ r, title }: { r: DtRating; title: string }) {
@@ -128,6 +131,15 @@ export function RatingSummaryTable({ r, title }: { r: DtRating; title: string })
     }
   }
   const posted = r.ratings.filter((v) => needsPosting(v.posting));
+  const marked = r.ratings.some((v) => v.govInv.g.endsWith(SIDEWALK_CASE) || v.govOpr.g.endsWith(SIDEWALK_CASE));
+  if (marked) {
+    y += 12;
+    body.push(
+      <text key="sidewalk-note" x={14} y={y} fontSize="8.5" fill={MUTED}>
+        † Trucks on the sidewalk, without pedestrians (BRM 1.4(T)).
+      </text>,
+    );
+  }
   y += 14;
   const VH = y + 12;
   return (

@@ -133,6 +133,16 @@ export class CalcDocument {
     if (before !== region) this.record({ kind: "region", before, after: region });
   }
 
+  /** A change the worksheet makes on its own (a note kept on its math line): saved with the
+   * worksheet, but not an undo step. */
+  settle(region: Region) {
+    if (this.regions.get(region.id) === region) return;
+    this.editSeq++;
+    this.dirty.set(`r:${region.id}`, this.editSeq);
+    this.regions.set(region.id, region);
+    this.changed();
+  }
+
   remove(id: string) {
     const before = this.regions.get(id);
     if (before) this.record({ kind: "region", before, after: null });

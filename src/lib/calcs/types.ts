@@ -24,6 +24,9 @@ export type TextRegion = {
   bold?: boolean;
   italic?: boolean;
   underline?: boolean;
+  /** The math region this note belongs to (a reference beside its line): the worksheet keeps the
+   * note's first line on that math's baseline, as if typed on the same line. */
+  anchor?: string;
 };
 /** A table (Mathcad's): each column a vector, named by its header, in its unit. */
 export type TableRegion = { id: string; kind: "table"; x: number; y: number; columns: { name: string; unit: string }[]; rows: string[][] };

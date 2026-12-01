@@ -113,8 +113,10 @@ export function layout(lines: Line[], at: { x: number; y: number }, paper: Paper
       const style = line.style ?? "normal";
       out.push({ id: newId(), kind: "text", x: at.x, y, text: plainNumbers(line.text), style, width: style === "normal" || style === "note" ? 600 : 640, ...(line.color ? { color: line.color } : {}) });
     } else if ("math" in line) {
-      out.push({ id: newId(), kind: "math", x: at.x, y, latex: line.math, ...(line.unit ? { displayUnit: line.unit } : {}), ...(line.color ? { color: line.color } : {}) });
-      if (line.ref && !wideOf(line)) out.push({ id: newId(), kind: "text", x: at.x + REF_X, y: y + Math.max(0, (h - 32) / 2), text: line.ref, style: "note", width: 230 });
+      const math = newId();
+      out.push({ id: math, kind: "math", x: at.x, y, latex: line.math, ...(line.unit ? { displayUnit: line.unit } : {}), ...(line.color ? { color: line.color } : {}) });
+      // The reference sits on the math's line: on its baseline once drawn (see anchor).
+      if (line.ref && !wideOf(line)) out.push({ id: newId(), kind: "text", x: at.x + REF_X, y: y + Math.max(0, (h - 32) / 2), text: line.ref, style: "note", width: 230, anchor: math });
     } else if ("shape" in line) out.push({ id: newId(), kind: "section", x: at.x, y, shape: line.shape, ...(line.suffix ? { suffix: line.suffix } : {}), ...(line.compact ? { compact: true } : {}) });
     else out.push({ ...line.region, id: newId(), x: at.x, y } as Region);
     y = snap(y + h + GRID);

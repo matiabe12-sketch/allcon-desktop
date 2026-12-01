@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useImperativeHandle, useRef, useState } from "react";
+import { copyRegions, firstBaseline, moveWith } from "@/lib/calcs/anchor";
 import { newId, type CalcDocument } from "@/lib/calcs/document";
 import type { Result } from "@/lib/calcs/evaluate";
 import { GRID_MAJOR, GRID_MINOR, majorEvery, showMajor } from "@/lib/calcs/look";
@@ -448,7 +449,7 @@ export function Worksheet({
         const minX = Math.min(...items.map((r) => r.x));
         const minY = Math.min(...items.map((r) => r.y));
         const at = cursor ?? { x: minX + step, y: minY + step };
-        const pasted = items.map((r) => ({ ...r, id: newId(), x: snap(at.x + r.x - minX), y: snap(at.y + r.y - minY) }));
+        const pasted = copyRegions(items, (r) => ({ x: snap(at.x + r.x - minX), y: snap(at.y + r.y - minY) }));
         doc.transact(() => pasted.forEach((r) => doc.put(r)));
         setSelection(new Set(pasted.map((r) => r.id)));
         setCursor(null);
@@ -492,7 +493,7 @@ export function Worksheet({
         if (selection.size) {
           doc.transact(() => selection.forEach((id) => {
             const r = doc.regions.get(id);
-            if (r) doc.put({ ...r, x: Math.max(0, r.x + d[0]), y: Math.max(0, r.y + d[1]) });
+            if (r) doc.put({ ...moveWith(r, selection), x: Math.max(0, r.x + d[0]), y: Math.max(0, r.y + d[1]) });
           }));
         } else if (cursor) setCursor({ x: Math.max(0, cursor.x + d[0]), y: Math.max(0, cursor.y + d[1]) });
         return;
@@ -587,7 +588,8 @@ export function Worksheet({
         if (last.dx || last.dy)
           doc.transact(() => selected.forEach((id) => {
             const g = doc.regions.get(id);
-            if (g) doc.put({ ...g, x: Math.max(0, g.x + last.dx), y: Math.max(0, g.y + last.dy) });
+            // A reference note dragged on its own stays where it's dropped (no longer tied to its line).
+            if (g) doc.put({ ...moveWith(g, selected), x: Math.max(0, g.x + last.dx), y: Math.max(0, g.y + last.dy) });
           }));
       } else if (r.kind !== "image") setEditing(r.id); // a click: edit it (a picture is only selected)
     };
@@ -634,6 +636,37 @@ export function Worksheet({
     }
     return entry.ref;
   };
+
+  // A reference note rides on its math line: its first line is kept on the math's baseline (as
+  // drawn), so the two read as one line typed with spaces between, as in Mathcad. Measured once
+  // the math and fonts are drawn, and again whenever a size changes; not an undo step.
+  useEffect(() => {
+    const el = column.current;
+    if (!ml || drag || !el) return;
+    let live = true;
+    const align = () => {
+      if (!live) return;
+      const fixes: TextRegion[] = [];
+      for (const r of doc.regions.values()) {
+        if (r.kind !== "text" || !r.anchor || editing === r.id || editing === r.anchor) continue;
+        const math = doc.regions.get(r.anchor);
+        const noteEl = el.querySelector(`[data-region="${r.id}"]`);
+        const mathEl = el.querySelector(`[data-region="${r.anchor}"]`);
+        if (!math || !noteEl || !mathEl) continue;
+        const a = firstBaseline(mathEl, zoom);
+        const b = firstBaseline(noteEl, zoom);
+        if (a === null || b === null) continue;
+        // Each baseline's depth below its own region's top, in worksheet units.
+        const y = Math.max(0, Math.round((math.y + (a - mathEl.getBoundingClientRect().top) / zoom - (b - noteEl.getBoundingClientRect().top) / zoom) * 10) / 10);
+        if (Math.abs(y - r.y) > 0.5) fixes.push({ ...r, y });
+      }
+      for (const f of fixes) doc.settle(f);
+    };
+    void document.fonts.ready.then(align);
+    return () => {
+      live = false;
+    };
+  }, [doc, ml, drag, editing, zoom, version, sizes]);
 
   // --- drawing ---------------------------------------------------------------------------------
 

@@ -13,7 +13,7 @@ import { SHAPES_SOURCE } from "./library/shapes";
 import { regionHeight } from "./library/templates";
 import { textLook } from "./text-format";
 import { boldVerdict, GRID_MAJOR_PRINT, GRID_MINOR, GRID_PRINT_WIDTH, majorEvery, MATH_SIZE, mathColor, showMajor, styleUnits } from "./look";
-import { contentSize, DEFAULT_GRID, gridStep, PAGES, type CalcData, type Grid, type Region, type TextFont } from "./types";
+import { contentSize, DEFAULT_GRID, gridStep, PAGES, type CalcData, type Grid, type MathRegion, type Region, type TextFont } from "./types";
 
 // A worksheet as a PDF, laid out as it prints from the editor: the calc paper's header on each
 // page and the regions where they're placed. Math is set by MathJax and drawn as vector outlines,
@@ -180,6 +180,26 @@ const forPdf = (svg: string) =>
     .replace(/^<svg([^>]*?) font-family="[^"]*"/, "<svg$1")
     .replace("<svg ", '<svg font-family="Helvetica" ');
 
+/** A math region as drawn: its expression and result, set at the worksheet's size. */
+function drawnMath(r: MathRegion, result: Result | undefined, grid: Grid) {
+  const ok = result?.kind === "ok" ? result : null;
+  // A check's verdict in its color (OK green, NG red).
+  const verdict = verdictColor(ok?.result);
+  const value = ok?.result && verdict ? `\\textcolor{${verdict}}{${boldVerdict(ok.result)}}` : ok?.result && styleUnits(ok.result);
+  const body = styleUnits(uprightUnits(r.latex, ok?.units ?? []));
+  const shown = (value ? `${body}${value}` : body) || "\\square";
+  return setMath(shown, MATH_SIZE, result?.kind === "error" && !result.incomplete ? "#b91c1c" : mathColor(r, grid));
+}
+
+/** How far down the worksheet a region is drawn: a reference note tied to its math line has its
+ * first line on the math's baseline (both are drawn 2 px below their top). */
+function drawnY(r: Region, data: CalcData, results: Map<string, Result>, grid: Grid) {
+  if (r.kind !== "text" || !r.anchor) return r.y;
+  const math = data.regions.find((q) => q.id === r.anchor);
+  const m = math?.kind === "math" ? drawnMath(math, results.get(math.id), grid) : null;
+  return math && m ? Math.max(0, math.y + m.ascent - textLook(r).size * 0.82) : r.y;
+}
+
 function drawRegion(s: Sheet, r: Region, result: Result | undefined, x: number, y: number, maxWidth: number, grid: Grid) {
   const err = (message: string, at: number) => s.text(message, x + 4, at, 10, { color: "#dc2626" });
   switch (r.kind) {
@@ -195,13 +215,7 @@ function drawRegion(s: Sheet, r: Region, result: Result | undefined, x: number, 
       return;
     }
     case "math": {
-      const ok = result?.kind === "ok" ? result : null;
-      // A check's verdict in its color (OK green, NG red).
-      const verdict = verdictColor(ok?.result);
-      const value = ok?.result && verdict ? `\\textcolor{${verdict}}{${boldVerdict(ok.result)}}` : ok?.result && styleUnits(ok.result);
-      const body = styleUnits(uprightUnits(r.latex, ok?.units ?? []));
-      const shown = (value ? `${body}${value}` : body) || "\\square";
-      const m = setMath(shown, MATH_SIZE, result?.kind === "error" && !result.incomplete ? "#b91c1c" : mathColor(r, grid));
+      const m = drawnMath(r, result, grid);
       if (m) s.math(m, x + 4, y + 2);
       else s.text(r.latex, x + 4, y + 2, 12, { color: "#b91c1c" });
       if (result?.kind === "error" && !result.incomplete) err(result.message, y + 4 + (m?.height ?? 16));
@@ -364,8 +378,9 @@ export async function calcPdf(data: CalcData, results: Map<string, Result>, opti
     return sheet;
   });
   for (const r of data.regions) {
-    const page = Math.min(pages - 1, Math.floor(r.y / content.height));
-    drawRegion(sheets[page], r, results.get(r.id), p.left + r.x, p.top + r.y - page * content.height, content.width - r.x, grid);
+    const y = drawnY(r, data, results, grid);
+    const page = Math.min(pages - 1, Math.floor(y / content.height));
+    drawRegion(sheets[page], r, results.get(r.id), p.left + r.x, p.top + y - page * content.height, content.width - r.x, grid);
   }
   return { bytes: await pdf.save(), pages, width: p.width * K, height: p.height * K };
 }

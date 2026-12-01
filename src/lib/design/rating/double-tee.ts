@@ -43,7 +43,15 @@ export type DtInputs = {
   loads: {
     asphalt: number; // in
     asphaltPcf: number;
-    concPcf: number; // girder concrete for dead load, pcf: 163 for reinforced precast concrete (BRM Table 1-1)
+    concPcf: number; // girder concrete for the rating's dead load, pcf: 163 for reinforced precast concrete (BRM Table 1-1)
+    /**
+     * Girder concrete in the original design's dead load, pcf, for the back-calculation: 150, the unit
+     * weight of reinforced concrete in the Standard Specifications the girders were designed to (SSHB
+     * 3.3.6), as the 1982 CDOH double-tee standard's design data and tabulated forces confirm. The
+     * concrete is the same; this is the designer's assumption that set the strands, concPcf the weight
+     * they carry today.
+     */
+    designPcf: number;
     // ft, in; side 1 on the first unit, side 2 on the last. A curb carries no pedestrians and isn't mountable.
     sidewalks: { width: number; thk: number; curb?: boolean }[];
     pedWidth: number; // ft carrying pedestrian load (0: the sidewalks' width)
@@ -163,7 +171,7 @@ export const DT_DEFAULTS: DtInputs = {
   units: { count: 6, spacing: 62, flangeWidth: 60, depth: 17, flangeThk: 5, stemSpacing: 36, stemTop: 8, stemBot: 6, fillet: 0, exteriorTrimmed: false, layout: null, jointGap: 0 },
   deck: { present: false, thk: 6, fc: 4.5, pcf: 150 },
   roadway: { railToRail: 30, railFaceOffset: 3, curbToCurb: 0, curbFaceOffset: 0 },
-  loads: { asphalt: 3, asphaltPcf: 146.667, concPcf: 163, sidewalks: [], pedWidth: 0, sidewalkMountable: true, pedestrians: true, railKlf: 0.02, railComponents: [], utilities: [], diaphragmKip: 0 },
+  loads: { asphalt: 3, asphaltPcf: 146.667, concPcf: 163, designPcf: 150, sidewalks: [], pedWidth: 0, sidewalkMountable: true, pedestrians: true, railKlf: 0.02, railComponents: [], utilities: [], diaphragmKip: 0 },
   materials: { fc: 6, fci: 4, strand: '1/2" 250 ksi stress-relieved', fpu: 250, aps: 0.144, gammaStar: 0.4, jackingRatio: 0.7, lowRelaxation: false, strandsPerRowPerStem: 2, firstRow: 2, rowSpacing: 2 },
   prestress: { mode: "back-calculate", strands: 0 },
   options: {
@@ -560,11 +568,12 @@ function buildGirders(i: DtInputs) {
 
   // Dead loads per girder (klf, kip). Without a deck, each load on the girder it sits on; with a
   // composite deck, the girder, deck and diaphragms on the girder (DC1) and the rest shared equally.
-  const unitDL = (gi: number, withOverlay: boolean) => {
+  // The original design (the back-calculation) takes its era's unit weight, the rating today's.
+  const unitDL = (gi: number, withOverlay: boolean, pcf = ld.concPcf) => {
     const k = gi - 1;
     const ext = gi === 1 || gi === nU;
     const sec = section(u, geo[k].bf, ext && u.exteriorTrimmed && !u.layout ? 3 : 4);
-    const self = (sec.A / 144) * (ld.concPcf / 1000);
+    const self = (sec.A / 144) * (pcf / 1000);
     const diaph = ld.diaphragmKip;
     if (!deck) {
       // Without a deck each load sits on its unit: a sidewalk or curb on the exterior unit of its side
@@ -631,7 +640,7 @@ function buildGirders(i: DtInputs) {
       csec: compositeSec(sec),
       bf: geo[k].bf,
       S: ext ? spacingAt(k === 0 ? 0 : k - 1) / 12 : dfI!.S,
-      dlSolve: unitDL(gi, i.options.solveWithOverlay),
+      dlSolve: unitDL(gi, i.options.solveWithOverlay, ld.designPcf),
       dlNow: unitDL(gi, true),
       dfMulti: alone ? isolated(k, NL > 1, curbFace) : multiD,
       dfSingle: alone ? isolated(k, false, curbFace) : singleD,
@@ -1390,6 +1399,8 @@ export function dtInputsFromBridgeFile(b: Record<string, any>): DtInputs {
       asphalt: ld.asphalt_in ?? 0,
       asphaltPcf: ld.asphalt_pcf ?? 146.667,
       concPcf: ld.conc_pcf_dl ?? 163, // BRM Table 1-1, reinforced precast concrete, unless the file gives its own
+      // The scripts' files rated with one density for both; a file without one takes the defaults.
+      designPcf: ld.design_pcf ?? ld.conc_pcf_dl ?? 150,
       sidewalks: (ld.sidewalks ?? []).map((s: Record<string, number>) => ({ width: s.width_ft, thk: s.thk_in })),
       pedWidth: ld.ped_width_ft ?? 0,
       sidewalkMountable: o.sidewalk_mountable !== false,

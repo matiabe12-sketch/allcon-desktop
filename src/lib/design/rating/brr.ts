@@ -60,7 +60,7 @@ export function brrInputSheet(i: DtInputs, r: DtRating): BrrGroup[] {
       title: "2. Components › Materials",
       rows: [
         ["Girder concrete: f′c / f′ci", `${f(m.fc)} / ${f(m.fci)} ksi`, `Ec ≈ ${f(Ec(m.fc), 0)} ksi`],
-        ["Girder concrete: density for dead load / for E", `${f(ld.concPcf / 1000, 3)} / 0.145 kcf`, ld.concPcf === 163 ? "Dead load: reinforced precast concrete, BRM Table 1-1" : "Dead load as entered (BRM Table 1-1 gives 163 pcf for precast)"],
+        ["Girder concrete: density for dead load / for E", `${f(ld.concPcf / 1000, 3)} / 0.145 kcf`, `${ld.concPcf === 163 ? "Dead load: reinforced precast concrete, BRM Table 1-1" : "Dead load as entered (BRM Table 1-1 gives 163 pcf for precast)"}${i.prestress.mode === "back-calculate" && ld.designPcf !== ld.concPcf ? `. The strands (P and CG, below) come from the original design at ${f(ld.designPcf)} pcf (SSHB 3.3.6); BrR rates them at this density` : ""}`],
         ...(deck ? [["Deck concrete: f′c / density", `${f(deck.fc)} ksi / ${f(deck.pcf / 1000, 3)} kcf`, `Ec ≈ ${f(Ec(deck.fc), 0)} ksi; n ≈ ${f(r.nDeck, 3)}`] as BrrRow] : []),
         ["Prestressing strand", m.strand, `f′s = ${f(m.fpu)} ksi, A = ${f(m.aps, 4)} in², ${m.lowRelaxation ? "low relaxation" : "stress-relieved"}`],
         ["Reinforcing steel", i.bridge.yearBuilt < 1954 ? "33 ksi" : "Grade 40", `No mild steel modeled in the girder; unknown bars ${i.bridge.yearBuilt < 1954 ? "before" : "after"} 1954, MBE Table 6A.5.2.2-1`],
@@ -180,6 +180,8 @@ export function brrInputSheet(i: DtInputs, r: DtRating): BrrGroup[] {
         ["Vehicles", CDOT_VEHICLES.map((v) => v.name).join(", "), `Legal and permit: ${legalLanes(i)}-lane DF (BRM ${i.bridge.yearBuilt > 1985 ? "1.3(C)" : legalLanes(i) === "single" ? "1.3(D)" : "1.3"})`],
         [`Expected HS-20 inventory RF (${hsGov.govInv.g})`, f(hsGov.govInv.inv.inv, 3), r.condition.active
           ? "As inspected; the intact bridge rates at least 1.00"
+          : i.prestress.mode === "back-calculate" && hsGov.govInv.inv.inv < 1 && ld.designPcf < ld.concPcf
+            ? `Below 1.00: the strands meet the original design's conditions at ${f(ld.designPcf)} pcf (${f(r.solve.govRF, 3)} while solving) and are rated at ${f(ld.concPcf)} pcf (BRM Table 1-1)${r.original.devCompare && r.original.devCompare.withOriginal - r.original.devCompare.rated > 5e-4 ? ", with the 1.6 development multiplier (SSHB 9.28.1) the design didn't have" : ""}, in today's distribution. Don't add strands`
           : i.prestress.mode === "back-calculate" && r.original.devCompare && r.original.devCompare.withOriginal - r.original.devCompare.rated > 5e-4
             ? `Below the design's ${f(r.original.devCompare.withOriginal, 3)}: the 1.6 development multiplier (SSHB 9.28.1, 17th Edition errata) the design didn't have`
             : i.prestress.mode === "back-calculate"

@@ -549,8 +549,8 @@ export function dtRatingCalcLines(i: DtInputs, title: string, figures?: { sectio
     "w_{DC1}",
     dl.dc1,
     deck
-      ? `Self-weight of the unit (${num(dl.self)} klf at ${num(i.loads.concPcf)} pcf${i.loads.concPcf === 163 ? ", reinforced precast concrete, BRM Table 1-1" : ""}) plus the deck it carries (${num(dl.deck)} klf), carried by the precast section`
-      : `Self-weight of the unit, at ${num(i.loads.concPcf)} pcf${i.loads.concPcf === 163 ? " (reinforced precast concrete, BRM Table 1-1)" : ""}`,
+      ? `Self-weight of the unit (${num(dl.self)} klf at ${num(i.loads.concPcf)} pcf${i.loads.concPcf === 163 ? ", reinforced precast concrete, BRM Table 1-1" : ""}${back && i.loads.designPcf !== i.loads.concPcf ? `; the original design in section 7 used ${num(i.loads.designPcf)} pcf` : ""}) plus the deck it carries (${num(dl.deck)} klf), carried by the precast section`
+      : `Self-weight of the unit, at ${num(i.loads.concPcf)} pcf${i.loads.concPcf === 163 ? " (reinforced precast concrete, BRM Table 1-1)" : ""}${back && i.loads.designPcf !== i.loads.concPcf ? `; the original design in section 7 used ${num(i.loads.designPcf)} pcf` : ""}`,
   );
   plf(
     "w_{DC2}",
@@ -647,19 +647,31 @@ export function dtRatingCalcLines(i: DtInputs, title: string, figures?: { sectio
     const PED = twin ? "M_{ped,0}" : "M_{ped}";
     const sidewalkCase = isSidewalkTruckCase(gw.name);
     const asInspected = damagedHere || r.condition.alone;
-    // What the original design had that the existing bridge's rating doesn't: no later overlay; its era's distribution.
-    const wAdded = gw.dlNow.dc1 + gw.dlNow.dc2 - (gw.dlSolve.dc1 + gw.dlSolve.dc2);
+    // What the original design had that the existing bridge's rating doesn't: its era's unit weight of
+    // concrete; no later overlay; its era's distribution.
+    // The original design's own unit weight of concrete (SSHB 3.3.6), where it differs from the rating's.
+    const eraSelf = Math.abs(gw.dlSolve.self - gw.dlNow.self) > 1e-9;
+    const wAdded = gw.dlNow.dc1 + gw.dlNow.dc2 - (gw.dlSolve.dc1 + gw.dlSolve.dc2) - (gw.dlNow.self - gw.dlSolve.self);
     const overlayOut = wAdded > 1e-9;
     const eraDf = Math.abs(gw.dfSolve - gw.dfMulti) > 1e-9;
+    const MD1 = eraSelf ? "M_{D1,0}" : "M_{D1}";
     text(
-      `The strands are not known, so they are found from the original design: the fewest whole strands that meet every condition of a ${i.bridge.yearBuilt} design of these girders${overlayOut || eraDf ? `, under its own loads (${[overlayOut && "without the asphalt, an overlay added later", eraDf && "with its era's distribution"].filter(Boolean).join("; ")})` : ""}, with trucks between the curbs. Every girder is checked at every point; ${s.gov} governs. The working below is for ${gw.name} at x = ${num(x, 2)} ft${twin ? `: it has the same section, prestress and dead loads as ${g.name}, the girder worked in sections 2 to 5, with its own distribution factor and pedestrian load` : ""}.`,
+      `The strands are not known, so they are found from the original design: the fewest whole strands that meet every condition of a ${i.bridge.yearBuilt} design of these girders${overlayOut || eraDf || eraSelf ? `, under its own loads (${[eraSelf && `concrete at ${num(i.loads.designPcf)} pcf, the unit weight of its time`, overlayOut && "without the asphalt, an overlay added later", eraDf && "with its era's distribution"].filter(Boolean).join("; ")})` : ""}, with trucks between the curbs. Every girder is checked at every point; ${s.gov} governs. The working below is for ${gw.name} at x = ${num(x, 2)} ft${twin ? `: it has the same section, prestress and dead loads as ${g.name}, the girder worked in sections 2 to 5, with its own distribution factor and pedestrian load` : ""}.`,
     );
     wheelHS();
+    if (eraSelf) {
+      text(
+        `Unit weight:- The original design takes the concrete at ${num(i.loads.designPcf)} pcf, the unit weight of reinforced concrete in the specifications the girders were designed to (SSHB 3.3.6), as the 1982 CDOH Double-T Standard's design data and tabulated prestress forces confirm. The rating takes it at ${num(i.loads.concPcf)} pcf (BRM Table 1-1, section 5). The concrete is the same: the first is the designer's assumption, which set the strands, the second the weight they carry today.`,
+        "note",
+      );
+      plf("w_{DC1,0}", gw.dlSolve.dc1, `Self-weight of the unit at ${num(i.loads.designPcf)} pcf${deck ? ", plus the deck it carries" : ""}`);
+      m("M_{D1,0}\\coloneq\\frac{w_{DC1,0}\\cdot x\\cdot\\left(L-x\\right)}{2}+\\frac{P_{dia}\\cdot\\min\\left(x,L-x\\right)}{2}=", undefined, "kip*ft");
+    }
     if (overlayOut) {
       plf("w_{AS}", wAdded,"Asphalt, added after the design (in w_DC2, section 5)");
       m("M_{D2,0}\\coloneq M_{D2}-\\frac{w_{AS}\\cdot x\\cdot\\left(L-x\\right)}{2}=", "Superimposed dead load of the original design", "kip*ft");
     } else m("M_{D2,0}\\coloneq M_{D2}=", "Superimposed dead load of the original design", "kip*ft");
-    m("M_{D,0}\\coloneq M_{D1}+M_{D2,0}=", "Dead load moment of the original design", "kip*ft");
+    m(`M_{D,0}\\coloneq ${MD1}+M_{D2,0}=`, "Dead load moment of the original design", "kip*ft");
     if (eraDf) given(`DF_{m,0}\\coloneq ${num(gw.dfSolve, 10)}`, "The original design's distribution factor (section 6)");
     else if (twin && !gw.ext && interiorMethod(i) === "table" && near(gw.dfSolve, gw.S / 5.5))
       m(`DF_{m,0}\\coloneq\\frac{${num(gw.S, 10)}\\mathrm{ft}}{5.5\\mathrm{ft}}=`, `${gw.name}, interior, two or more lanes: S/5.5 (SSHB Table 3.23.1)`);
@@ -682,7 +694,7 @@ export function dtRatingCalcLines(i: DtInputs, title: string, figures?: { sectio
       prestressAtX();
       pxShown = true;
       m("f_{t0}\\coloneq\\frac{6\\cdot\\sqrt{1000\\cdot\\frac{f'_{c}}{\\mathrm{ksi}}}}{1000}\\cdot\\mathrm{ksi}=", "The design's tension limit, 6√f′c psi (SSHB 9.15.2.2; 1973 Art. 1.6.6(B)(2))", "ksi");
-      m(`f_{b0}\\coloneq-\\frac{P_x}{A_g}-\\frac{P_x\\cdot e}{S_b}+\\frac{M_{D1}}{S_b}+\\frac{M_{D2,0}+${PED}+M_{L,0}}{${Sb2}}=`, "Bottom stress under the design's loads (tension positive)", "ksi");
+      m(`f_{b0}\\coloneq-\\frac{P_x}{A_g}-\\frac{P_x\\cdot e}{S_b}+\\frac{${MD1}}{S_b}+\\frac{M_{D2,0}+${PED}+M_{L,0}}{${Sb2}}=`, "Bottom stress under the design's loads (tension positive)", "ksi");
       if (s.serviceMet && !asInspected) m(ok("f_{b0}", "f_{t0}"), "Within the design's tension limit");
     }
     // BRM 1.7.2: the steel for the greater of the factored moment and the cracking moment, girder by girder.
@@ -758,7 +770,7 @@ export function dtRatingCalcLines(i: DtInputs, title: string, figures?: { sectio
       if (fewerBlock.showT) {
         m(`P_f\\coloneq ${P_at < 1 ? `${num(P_at, 10)}\\cdot ` : ""}f_{se,f}\\cdot A_{ps,f}=`, "Effective force at x", "kip");
         m("e_f\\coloneq y_b-y_{ps,f}=", "Eccentricity", "in");
-        m(`f_{b0,f}\\coloneq-\\frac{P_f}{A_g}-\\frac{P_f\\cdot e_f}{S_b}+\\frac{M_{D1}}{S_b}+\\frac{M_{D2,0}+${PED}+M_{L,0}}{${Sb2}}=`, "Bottom stress under the design's loads", "ksi");
+        m(`f_{b0,f}\\coloneq-\\frac{P_f}{A_g}-\\frac{P_f\\cdot e_f}{S_b}+\\frac{${MD1}}{S_b}+\\frac{M_{D2,0}+${PED}+M_{L,0}}{${Sb2}}=`, "Bottom stress under the design's loads", "ksi");
         m(ok("f_{b0,f}", "f_{t0}"), fewerBlock.failsT ? "Above the design's tension limit: not enough strands (expected NG)" : "The tension limit would be met");
       }
     };

@@ -89,8 +89,10 @@ it("by default rates the final tension at 6√f′c (MBE 6B.5.3.3), the prestres
 
 it("by default solves without the asphalt (the original design) and rates with it (BRM 1.7.2(A))", () => {
   const exact = { ...DT_DEFAULTS.options, roundStrands: false };
-  const bare = rateDoubleTee({ ...DT_DEFAULTS, loads: { ...DT_DEFAULTS.loads, asphalt: 0 }, options: exact });
-  const paved = rateDoubleTee({ ...DT_DEFAULTS, loads: { ...DT_DEFAULTS.loads, asphalt: 4 }, options: exact });
+  // One density for design and rating here, so only the asphalt differs.
+  const one = { ...DT_DEFAULTS.loads, designPcf: DT_DEFAULTS.loads.concPcf };
+  const bare = rateDoubleTee({ ...DT_DEFAULTS, loads: { ...one, asphalt: 0 }, options: exact });
+  const paved = rateDoubleTee({ ...DT_DEFAULTS, loads: { ...one, asphalt: 4 }, options: exact });
   // The same prestress: the overlay isn't designed for…
   near(paved.solve.nStrands, bare.solve.nStrands, 1e-9, "strands");
   // …so it lowers the HS-20 rating below 1.0.
@@ -98,8 +100,23 @@ it("by default solves without the asphalt (the original design) and rates with i
   near(flex(bare), 1, 1e-6, "bare");
   expect(flex(paved)).toBeLessThan(0.99);
   // With the asphalt taken as original, it's designed for: 1.0 again.
-  const orig = rateDoubleTee({ ...DT_DEFAULTS, loads: { ...DT_DEFAULTS.loads, asphalt: 4 }, options: { ...exact, solveWithOverlay: true } });
+  const orig = rateDoubleTee({ ...DT_DEFAULTS, loads: { ...one, asphalt: 4 }, options: { ...exact, solveWithOverlay: true } });
   near(flex(orig), 1, 1e-6, "original asphalt");
+});
+
+it("designs at the era's 150 pcf and rates at BRM Table 1-1's 163 pcf (SSHB 3.3.6)", () => {
+  const exact = { ...DT_DEFAULTS.options, roundStrands: false };
+  const split = rateDoubleTee({ ...DT_DEFAULTS, options: exact });
+  const at150 = rateDoubleTee({ ...DT_DEFAULTS, loads: { ...DT_DEFAULTS.loads, concPcf: 150 }, options: exact });
+  const at163 = rateDoubleTee({ ...DT_DEFAULTS, loads: { ...DT_DEFAULTS.loads, designPcf: 163 }, options: exact });
+  // The strands are those of a design at 150 pcf…
+  near(split.solve.nStrands, at150.solve.nStrands, 1e-9, "strands");
+  expect(split.solve.nStrands).toBeLessThan(at163.solve.nStrands);
+  // …carrying the heavier dead load of today: the ratings come out lower than designing at 163.
+  const hs = (r: ReturnType<typeof rateDoubleTee>) => r.ratings[0].govInv.inv.inv;
+  expect(hs(split)).toBeLessThan(hs(at163));
+  expect(hs(split)).toBeLessThan(hs(at150));
+  expect(dtRatingInputs({}).loads.designPcf).toBe(150);
 });
 
 describe.each(fixtures as unknown as { name: string; bridge: Record<string, unknown>; expected: Expected }[])("CDOT bridge $name", (f) => {
@@ -164,7 +181,7 @@ describe.each(fixtures as unknown as { name: string; bridge: Record<string, unkn
 
 describe("the back-calculation over the points of interest (as BrR rates)", () => {
   it("rates HS-20 inventory at exactly 1.0 in flexure before rounding to whole strands", () => {
-    const i: DtInputs = { ...DT_DEFAULTS, options: { ...DT_DEFAULTS.options, roundStrands: false, solveWithOverlay: true } };
+    const i: DtInputs = { ...DT_DEFAULTS, loads: { ...DT_DEFAULTS.loads, designPcf: DT_DEFAULTS.loads.concPcf }, options: { ...DT_DEFAULTS.options, roundStrands: false, solveWithOverlay: true } };
     const r = rateDoubleTee(i);
     near(r.solve.govRF, 1, 1e-6, "RF");
     const hs = r.ratings.find((x) => x.name === "HS-20")!;

@@ -6,7 +6,7 @@ import { toast } from "sonner";
 import { deleteDesignAttachments } from "@/app/actions/design";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
-import { BRR_TOLERANCE, brrInputSheet, brrTemplate, compareBrr, compareBrrDf } from "@/lib/design/rating/brr";
+import { BRR_NOTE_AT, brrInputSheet, brrTemplate, compareBrr, compareBrrDf } from "@/lib/design/rating/brr";
 import { CHECK_LABEL, dtInputsFromBridgeFile, dtLayout, finalTension, needsPosting, postTons, rateDoubleTee, type DtInputs, type DtRating } from "@/lib/design/rating/double-tee";
 import { applySia, type SiaReading } from "@/lib/design/rating/sia";
 import { readSketchCallouts } from "@/lib/design/rating/sketch-callouts";
@@ -863,10 +863,10 @@ function Results({ i, r, brr, setBrr, df, setDf }: { i: DtInputs; r: DtRating; b
               <Copy /> Blank table
             </Button>
           </div>
-          <p className="text-[11px] text-muted-foreground">Read BrR&apos;s Rating Results Summary Report (PDF, read on this computer; two runs for the two sidewalk models), or paste its LFD rating results (from BrR or Excel, with the header row: Vehicle, Level, Rating Factor or Tons, and Girder if you have it). Each is compared with ALLCON&apos;s; more than {BRR_TOLERANCE * 100}% apart is flagged.</p>
+          <p className="text-[11px] text-muted-foreground">Read BrR&apos;s Rating Results Summary Report (PDF, read on this computer; two runs for the two sidewalk models), or paste its LFD rating results (from BrR or Excel, with the header row: Vehicle, Level, Rating Factor or Tons, and Girder if you have it). Each is compared with ALLCON&apos;s and the difference shown as it is; differences of {BRR_NOTE_AT * 100}% or more get a note with the reason.</p>
           <textarea value={brr} onChange={(e) => setBrr(e.target.value)} rows={4} placeholder={"Vehicle\tLevel\tRating Factor\tGirder"} className="w-full rounded-md border border-input bg-transparent p-2 font-mono text-[11px]" />
           <div className="space-y-1 border-t pt-2">
-            <p className="text-[11px] text-muted-foreground">BrR&apos;s moment distribution factors (from its LLDF report), checked against ALLCON&apos;s within {BRR_TOLERANCE * 100}%:</p>
+            <p className="text-[11px] text-muted-foreground">BrR&apos;s moment distribution factors (from its LLDF report), compared with ALLCON&apos;s:</p>
             <div className="grid grid-cols-2 gap-x-4 gap-y-1 sm:grid-cols-4">
               {(
                 [
@@ -889,9 +889,9 @@ function Results({ i, r, brr, setBrr, df, setDf }: { i: DtInputs; r: DtRating; b
                       className="h-7 w-full rounded-md border border-input bg-transparent px-2 text-right tabular-nums"
                     />
                     {row && (
-                      <span className={cn("block text-[11px]", row.ok ? "text-emerald-700" : "text-red-600")}>
+                      <span className="block text-[11px] text-muted-foreground">
                         ALLCON {f3(row.ours)}, {row.diff >= 0 ? "+" : ""}
-                        {(row.diff * 100).toFixed(1)}% {row.ok ? "OK" : "Check"}
+                        {(row.diff * 100).toFixed(1)}%
                       </span>
                     )}
                   </label>
@@ -912,7 +912,7 @@ function Results({ i, r, brr, setBrr, df, setDf }: { i: DtInputs; r: DtRating; b
                     <th className="text-right font-normal">BrR</th>
                     <th className="text-right font-normal">Difference</th>
                     <th className="text-right font-normal">BrR, T</th>
-                    <th className="pl-3 font-normal" />
+                    <th className="pl-3 font-normal">Note</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -931,15 +931,15 @@ function Results({ i, r, brr, setBrr, df, setDf }: { i: DtInputs; r: DtRating; b
                         <td className="text-right tabular-nums">{f3(x.brr)}</td>
                         <td className="text-right tabular-nums">{`${x.diff >= 0 ? "+" : ""}${(x.diff * 100).toFixed(1)}%`}</td>
                         <td className="text-right tabular-nums">{x.brrTons.toFixed(1)}</td>
-                        <td className={cn("pl-3 font-medium", x.ok ? "text-emerald-600" : "text-red-600")}>{x.ok ? "OK" : "Check"}</td>
+                        <td className="pl-3 text-muted-foreground">{!x.reason ? "" : x.reason.kind === "ped" ? `pedestrian load scaled in BrR (this calc scaled: ${f3(x.reason.scaled)})` : "not traced to a known difference"}</td>
                       </tr>
                     ),
                   )}
                 </tbody>
               </table>
               {cmp.c.done.length > 0 && (
-                <p className={cmp.c.outside ? "text-red-600" : "text-emerald-700"}>
-                  {cmp.c.outside ? `${cmp.c.outside} outside ±${BRR_TOLERANCE * 100}%: check BrR's girder spacing, member loads, DF overrides and travelway.` : `All ${cmp.c.done.length} within ±${BRR_TOLERANCE * 100}%.`}
+                <p className="text-muted-foreground">
+                  {cmp.c.largest && `Largest difference ${cmp.c.largest.diff >= 0 ? "+" : ""}${(cmp.c.largest.diff * 100).toFixed(1)}% (${cmp.c.largest.name} ${cmp.c.largest.level.toLowerCase()}, ${cmp.c.largest.girder}).`}
                   {cmp.c.hsInv && ` HS-20 inventory in BrR ${f3(cmp.c.hsInv.brr)} (${cmp.c.hsInv.girder})${s.mode === "back-calculate" && cmp.c.hsInv.brr < 1 ? ": below 1.0 from what has changed since the design (the strands meet its conditions under its loads), not a reason to add strands" : ""}.`}
                 </p>
               )}

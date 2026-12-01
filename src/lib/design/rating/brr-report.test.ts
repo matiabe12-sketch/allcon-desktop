@@ -120,7 +120,8 @@ describe("the calc package's tables", () => {
     expect(without.summary.svg).toContain("No posting required (BRM 1.15.1)");
     expect(without.comparison).toBeUndefined();
     const withBrr = dtFigures({ ...TELLRD, brrResults: brrReportsToTable([report], ["TELLRD-PINE ST rating package.pdf"]) });
-    expect(withBrr.comparison!.svg).toContain("All 32 compared values within 5%.");
+    expect(withBrr.comparison!.svg).toContain("Largest difference");
+    expect(withBrr.comparison!.svg).not.toMatch(/within 5%|outside|check BrR|Check</);
     expect(withBrr.comparison!.svg).toContain("TELLRD-PINE ST rating package.pdf");
   });
 });
@@ -132,7 +133,29 @@ describe("the comparison, filled from BrR's report: TELLRD-PINE ST with its BrR 
     expect(c.rows.filter((x) => x.unmatched)).toEqual([]);
     expect(c.done).toHaveLength(2 * 14); // 12 vehicles at operating, HS-20 at both levels; two girders
     for (const x of c.done) expect(Math.abs(x.diff), `${x.name} ${x.level} ${x.girder}: ALLCON ${x.ours.toFixed(3)}, BrR ${x.brr}`).toBeLessThan(0.005);
-    expect(c.outside).toBe(0);
+    expect(c.noted).toBe(0);
     expect(c.hsInv?.brr).toBe(0.812);
+  });
+});
+
+describe("a difference from the pedestrian load is explained, not flagged as an error", () => {
+  // A bridge with sidewalks and pedestrians: BrR multiplies the pedestrian load by the rating factor with
+  // the truck, so its rating is (C − A1·D) / (A2·(L + ped)) where ours is (C − A1·D − A2·ped) / (A2·L).
+  const i = { ...TELLRD, loads: { ...TELLRD.loads, pedestrians: true, pedWidth: 20 } }; // a wide loaded walk, so the gap is large
+  const r = rateDoubleTee(i);
+  const v = r.ratings.find((x) => x.name === "CO Type 3")!;
+  const p = v.per.find((x) => x.g === "G2")!;
+  const m = r.midspan.find((x) => x.name === "CO Type 3")!.per.find((x) => x.g === "G2")!;
+  it("names the reason and gives our rating with the pedestrian load scaled", () => {
+    expect(m.ped).toBeGreaterThan(0);
+    const ours = p.opr.opr;
+    const scaled = (ours + m.ped / m.LL) / (1 + m.ped / m.LL);
+    const c = compareBrr(r, `Vehicle\tLevel\tRating Factor\tGirder\nCO Type 3\tOperating\t${(scaled * 0.998).toFixed(3)}\tG2\nCO Type 3\tOperating\t${(ours * 1.1).toFixed(3)}\tG3`);
+    const [a, b] = c.done;
+    expect(a.reason).toMatchObject({ kind: "ped" });
+    expect(Math.abs((a.reason as { scaled: number }).scaled - scaled)).toBeLessThan(1e-9);
+    // G3 rated 10% higher in BrR: the pedestrian load can only make BrR lower: no known difference explains it.
+    expect(b.reason).toEqual({ kind: "other" });
+    expect(c.noted).toBe(2);
   });
 });

@@ -295,7 +295,7 @@ function methodNote(i: DtInputs, r: ReturnType<typeof rateDoubleTee>, text: (t: 
     ? ` BrR is run as one model for the two sidewalk cases: the exterior girders' moment distribution factor is entered as the trucks-on-sidewalk value, ${num(walkCase!.dfMulti, 3)} (section 6), with no pedestrian load on them${r.ped.pedKlf > 0 ? `, and the interior girders carry the pedestrian load as a member load, ${num(r.ped.pedKlf * 1000, 1)} lb/ft each (BrR does not take it from the sidewalks of the typical section). BrR adds the pedestrian load to each vehicle's, so it is scaled with the rating factor; this package keeps it a fixed load, factored as live load, so BrR's interior ratings come out slightly lower` : ""}.`
     : "";
   text(
-    `Results:- The rating summary lists the governing rating factor for each vehicle, and posting follows BRM 1.15.1.${i.brrResults.trim() ? ` The BrR ratings and distribution factors are then compared with the hand calculations from this package; they are taken to agree when they are within 5% of each other. The ratings reported for the bridge (load rating summary, SIA) are BrR's, given in the comparison table; this package's values verify them.${brrModel}` : ""}`,
+    `Results:- The rating summary lists the governing rating factor for each vehicle, and posting follows BRM 1.15.1.${i.brrResults.trim() ? ` The BrR ratings and distribution factors are then compared with the hand calculations from this package; each difference is reported as it is, and the larger ones are explained under the comparison. The ratings reported for the bridge (load rating summary, SIA) are BrR's, given in the comparison table; this package's values verify them.${brrModel}` : ""}`,
   );
 }
 
@@ -915,7 +915,7 @@ export function dtRatingCalcLines(i: DtInputs, title: string, figures?: { sectio
     // The heading and its note stay on the table's page.
     lines.push({ text: "Comparison with AASHTOWare BrR", style: "subheading", keepWithNext: true });
     lines.push({
-      text: "The table compares the BrR ratings with these calculations for each vehicle, level and girder. Where BrR gives two sidewalk runs, or both an axle and a lane rating for HS-20, the lower is used. The distribution factors are compared the same way. The two are taken to agree when they are within 5% of each other.",
+      text: "The table compares the BrR ratings with these calculations for each vehicle, level and girder. Where BrR gives two sidewalk runs, or both an axle and a lane rating for HS-20, the lower is used. The distribution factors are compared the same way. Each difference is given as it is; those of 3% or more carry a note, explained under the table.",
       keepWithNext: true,
     });
     lines.push({ region: figures.comparison });

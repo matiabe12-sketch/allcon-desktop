@@ -187,10 +187,10 @@ export function brrInputSheet(i: DtInputs, r: DtRating): BrrGroup[] {
             : i.prestress.mode === "back-calculate"
               ? hsGov.govInv.inv.inv < 1
                 ? `Below 1.00 from what has changed since the design (such as an overlay left out of the solve); the strands meet the design's conditions under its loads (${f(r.solve.govRF, 3)} while solving). Don't add strands`
-                : "The strands meet the design's conditions; BrR should agree within 5%"
+                : "The strands meet the design's conditions"
               : ""],
-        ["Expected legal operating ratings", legal.map((x) => `${x.name} ${f(x.oprTons, 1)} T`).join(" / "), "BrR should agree within 5%"],
-        ["Finally", "Compare the BrR ratings and distribution factors with these calculations", "They should agree within 5%"],
+        ["Expected legal operating ratings", legal.map((x) => `${x.name} ${f(x.oprTons, 1)} T`).join(" / "), "BrR's, for comparison"],
+        ["Finally", "Compare the BrR ratings and distribution factors with these calculations", "Report each difference as it is; the package explains those of 3% or more"],
       ],
     },
   ];
@@ -198,7 +198,20 @@ export function brrInputSheet(i: DtInputs, r: DtRating): BrrGroup[] {
 
 // --- the comparison ----------------------------------------------------------------------------------
 
-export const BRR_TOLERANCE = 0.05;
+/**
+ * There is no pass mark: each difference is reported as it is. Differences this large or larger get a
+ * reason under the table (a known difference between the two methods, or what to check in BrR).
+ */
+export const BRR_NOTE_AT = 0.03;
+
+/**
+ * Why BrR's rating differs from ours, where it's a known difference: "ped" — BrR applies the pedestrian
+ * load as part of the live load, so it is multiplied by the rating factor with the truck (MBE Eq.
+ * 6B.4.1-1 with L including SSHB 3.14's sidewalk load), where these calculations apply it once at its
+ * full value. `scaled` is our rating with the pedestrian load scaled the same way. "other" — no known
+ * difference explains it.
+ */
+export type BrrReason = { kind: "ped"; scaled: number } | { kind: "other" };
 
 const norm = (s: string) => String(s || "").toLowerCase().replace(/[^a-z0-9]/g, "");
 const ALIASES: Record<string, string> = {
@@ -270,7 +283,23 @@ const girderKey = (s: string) =>
 
 export type BrrComparisonRow =
   | { vehicle: string; unmatched: true; why?: string }
-  | { vehicle: string; unmatched: false; name: string; level: "Inventory" | "Operating"; girder: string; ours: number; brr: number; brrTons: number; diff: number; ok: boolean };
+  | { vehicle: string; unmatched: false; name: string; level: "Inventory" | "Operating"; girder: string; ours: number; brr: number; brrTons: number; diff: number; reason: BrrReason | null };
+
+/**
+ * The reason for a difference of BRR_NOTE_AT or more. Our rating with the pedestrian load scaled like
+ * the truck: RF = (C − A1·D) / (A2·(L + ped)) instead of (C − A1·D − A2·ped) / (A2·L), i.e. with p =
+ * ped / L, (ours + p) / (1 + p). It explains the difference when it lands at least halfway to BrR's.
+ */
+function reasonFor(r: DtRating, name: string, girder: string, ours: number, brr: number): BrrReason | null {
+  if (Math.abs((brr - ours) / ours) < BRR_NOTE_AT) return null;
+  const m = r.midspan.find((x) => x.name === name)?.per.find((q) => q.g === girder);
+  if (m && m.ped > 0 && m.LL > 0) {
+    const p = m.ped / m.LL;
+    const scaled = (ours + p) / (1 + p);
+    if (Math.abs(brr - scaled) <= Math.abs(brr - ours) / 2) return { kind: "ped", scaled };
+  }
+  return { kind: "other" };
+}
 
 /** BrR's ratings beside ALLCON's: each row against the same girder when BrR names one, else ALLCON's governing girder. */
 export function compareBrr(r: DtRating, text: string) {
@@ -298,19 +327,20 @@ export function compareBrr(r: DtRating, text: string) {
     const ours = p ? rfOf(p) : level === "Inventory" ? rt.govInv.inv.inv : rt.govOpr.opr.opr;
     const girder = p ? p.g : level === "Inventory" ? rt.govInv.g : rt.govOpr.g;
     const diff = (brr - ours) / ours;
-    rows.push({ vehicle: b.vehicle, unmatched: false, name: v, level, girder, ours, brr, brrTons: brr * rt.tons, diff, ok: Math.abs(diff) <= BRR_TOLERANCE });
+    rows.push({ vehicle: b.vehicle, unmatched: false, name: v, level, girder, ours, brr, brrTons: brr * rt.tons, diff, reason: reasonFor(r, v, girder, ours, brr) });
   }
   const done = rows.filter((x): x is Extract<BrrComparisonRow, { unmatched: false }> => !x.unmatched);
   // The governing (lowest) HS-20 inventory among BrR's rows.
   const hsInv = done.filter((x) => x.name === "HS-20" && x.level === "Inventory").reduce<(typeof done)[number] | null>((a, x) => (!a || x.brr < a.brr ? x : a), null);
-  return { rows, done, hsInv, outside: done.filter((x) => !x.ok).length };
+  const largest = done.reduce<(typeof done)[number] | null>((a, x) => (!a || Math.abs(x.diff) > Math.abs(a.diff) ? x : a), null);
+  return { rows, done, hsInv, largest, noted: done.filter((x) => x.reason).length };
 }
 
-export type BrrDfRow = { key: keyof DtInputs["brrDf"]; label: string; ours: number; brr: number; diff: number; ok: boolean };
+export type BrrDfRow = { key: keyof DtInputs["brrDf"]; label: string; ours: number; brr: number; diff: number; reason: BrrReason | null };
 
 /**
- * BrR's moment distribution factors beside ALLCON's, each within 5% (as a rating package checks its
- * hand-calculated factors against BrR's before using BrR's). Interior: the typical interior girder;
+ * BrR's moment distribution factors beside ALLCON's, each difference as it is (a rating package checks
+ * its hand-calculated factors against BrR's before using BrR's). Interior: the typical interior girder;
  * exterior: curb to curb (with sidewalks, the pedestrian model).
  */
 export function compareBrrDf(i: DtInputs, r: DtRating): BrrDfRow[] {
@@ -334,7 +364,7 @@ export function compareBrrDf(i: DtInputs, r: DtRating): BrrDfRow[] {
     const [label, v] = ours[key];
     if (brr === null || v === undefined) return [];
     const diff = (brr - v) / v;
-    return [{ key, label, ours: v, brr, diff, ok: Math.abs(diff) <= BRR_TOLERANCE }];
+    return [{ key, label, ours: v, brr, diff, reason: Math.abs(diff) >= BRR_NOTE_AT ? ({ kind: "other" } as const) : null }];
   });
 }
 

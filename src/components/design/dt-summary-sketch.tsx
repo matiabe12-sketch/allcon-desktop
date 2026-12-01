@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import type { BrrDfRow, compareBrr } from "@/lib/design/rating/brr";
+import { BRR_NOTE_AT, type BrrDfRow, type BrrReason, type compareBrr } from "@/lib/design/rating/brr";
 import { CHECK_LABEL, needsPosting, postTons, type DtRating } from "@/lib/design/rating/double-tee";
 import type { VehicleClass } from "@/lib/design/rating/vehicles";
 
@@ -228,7 +228,11 @@ export function GirderRatingTable({ r }: { r: DtRating }) {
   );
 }
 
-/** ALLCON's ratings beside BrR's (and the distribution factors), each within 5%. */
+/**
+ * ALLCON's ratings beside BrR's (and the distribution factors), each difference as it is: no pass mark.
+ * A difference of BRR_NOTE_AT or more carries a note letter, and the note under the table gives the
+ * reason, or the likely sources where no known difference explains it.
+ */
 export function BrrComparisonTable({ cmp, df, source }: { cmp: ReturnType<typeof compareBrr>; df: BrrDfRow[]; source: string }) {
   const cols: Col[] = [
     { x: 14, label: "Vehicle", anchor: "start" },
@@ -237,12 +241,14 @@ export function BrrComparisonTable({ cmp, df, source }: { cmp: ReturnType<typeof
     { x: 470, label: "This calc" },
     { x: 540, label: "BrR" },
     { x: 620, label: "Difference" },
-    { x: 700, label: "Check" },
+    { x: 700, label: "Note" },
   ];
+  const letter = (r: BrrReason | null) => (!r ? "" : r.kind === "ped" ? "a" : "b");
+  const pct = (d: number) => (Math.abs(d) < 0.0005 ? "0.0%" : `${d > 0 ? "+" : ""}${(d * 100).toFixed(1)}%`);
   let y = 46 + (source ? 12 : 0);
   const body: ReactNode[] = [];
-  const row = (key: string, cells: [string, string, string, number, number, number, boolean]) => {
-    const [a, b, c, ours, brr, diff, ok] = cells;
+  const row = (key: string, cells: [string, string, string, number, number, number, BrrReason | null]) => {
+    const [a, b, c, ours, brr, diff, reason] = cells;
     body.push(
       <g key={key}>
         <text x={14} y={y + 10} fontSize="9.5" fill={LINE}>
@@ -261,17 +267,17 @@ export function BrrComparisonTable({ cmp, df, source }: { cmp: ReturnType<typeof
           {f3(brr)}
         </text>
         <text x={620} y={y + 10} textAnchor="end" fontSize="9.5" fill={LINE}>
-          {Math.abs(diff) < 0.0005 ? "0.0%" : `${diff > 0 ? "+" : ""}${(diff * 100).toFixed(1)}%`}
+          {pct(diff)}
         </text>
-        <text x={700} y={y + 10} textAnchor="end" fontSize="9.5" fontWeight="600" fill={ok ? GOOD : BAD}>
-          {ok ? "OK" : "Check"}
+        <text x={700} y={y + 10} textAnchor="end" fontSize="9.5" fontWeight="600" fill={MUTED}>
+          {letter(reason)}
         </text>
         <line x1={14} y1={y + ROW - 1} x2={VW - 14} y2={y + ROW - 1} stroke={RULE} strokeWidth="0.4" />
       </g>,
     );
     y += ROW;
   };
-  for (const x of cmp.done) row(`${x.name}${x.level}${x.girder}`, [x.name, x.level, x.girder, x.ours, x.brr, x.diff, x.ok]);
+  for (const x of cmp.done) row(`${x.name}${x.level}${x.girder}`, [x.name, x.level, x.girder, x.ours, x.brr, x.diff, x.reason]);
   if (df.length) {
     y += 8;
     body.push(
@@ -280,15 +286,43 @@ export function BrrComparisonTable({ cmp, df, source }: { cmp: ReturnType<typeof
       </text>,
     );
     y += ROW;
-    for (const d of df) row(`df${d.key}`, [d.label, "", "", d.ours, d.brr, d.diff, d.ok]);
+    for (const d of df) row(`df${d.key}`, [d.label, "", "", d.ours, d.brr, d.diff, d.reason]);
   }
-  const bad = cmp.outside + df.filter((d) => !d.ok).length;
+  // Under the table: the spread of the differences, then the reason for each note letter.
+  const all = [...cmp.done.map((x) => ({ d: x.diff, what: `${x.name} ${x.level.toLowerCase()}, ${x.girder}`, reason: x.reason, x })), ...df.map((d) => ({ d: d.diff, what: d.label, reason: d.reason, x: null }))];
+  const big = all.length ? all.reduce((a, b) => (Math.abs(b.d) > Math.abs(a.d) ? b : a)) : null;
+  const ped = cmp.done.filter((x) => x.reason?.kind === "ped");
+  const other = all.filter((x) => x.reason?.kind === "other");
+  const notes: string[] = [];
+  if (big) notes.push(`Largest difference ${pct(big.d)} (${big.what}); differences of ${BRR_NOTE_AT * 100}% or more are noted.`);
+  if (ped.length) {
+    const ex = ped.reduce((a, b) => (Math.abs(b.diff) > Math.abs(a.diff) ? b : a));
+    const sc = ex.reason as Extract<BrrReason, { kind: "ped" }>;
+    notes.push(
+      `a  Pedestrian load: BrR applies it as part of the live load, so it is multiplied by the rating factor with the truck; these calculations apply it once at its full value. With it scaled the same way, these calculations give ${f3(sc.scaled)} for ${ex.name} on ${ex.girder} (BrR ${f3(ex.brr)}). The difference grows with the rating factor.`,
+    );
+  }
+  if (other.length)
+    notes.push(`b  Not traced to a known difference between the two. Likely sources: the flexural capacity (how each finds f*su), the prestress losses, or the dead load each carries on the girder.`);
+  const wrap = (t: string, n = 150) => {
+    const out: string[] = [];
+    let cur = "";
+    for (const w of t.split(" ")) {
+      if ((cur + " " + w).trim().length > n) {
+        out.push(cur.trim());
+        cur = w;
+      } else cur += " " + w;
+    }
+    if (cur.trim()) out.push(cur.trim());
+    return out;
+  };
+  const noteLines = notes.flatMap((t, k) => wrap(t).map((l, j) => ({ l, k, j })));
   y += 14;
-  const VH = y + 12;
+  const VH = y + noteLines.length * 12 + 2;
   return (
     <svg viewBox={`0 0 ${VW} ${VH}`} className="w-full" role="img" aria-label="Comparison with BrR">
       <text x={VW / 2} y={16} textAnchor="middle" fontSize="12" fontWeight="600" fill={LINE}>
-        Comparison with AASHTOWare BrR (acceptable within 5%)
+        Comparison with AASHTOWare BrR
       </text>
       {source && (
         <text x={VW / 2} y={30} textAnchor="middle" fontSize="8.5" fill={MUTED}>
@@ -297,9 +331,11 @@ export function BrrComparisonTable({ cmp, df, source }: { cmp: ReturnType<typeof
       )}
       <Head cols={cols} y={source ? 46 : 34} />
       {body}
-      <text x={14} y={y} fontSize="9.5" fontWeight="600" fill={bad ? BAD : GOOD}>
-        {bad ? `${bad} item${bad === 1 ? "" : "s"} outside 5%: check BrR's inputs (spacing, member loads, distribution factors, travelway) before accepting.` : `All ${cmp.done.length + df.length} compared values within 5%.`}
-      </text>
+      {noteLines.map(({ l, k, j }, n) => (
+        <text key={`n${n}`} x={k > 0 && j > 0 ? 26 : 14} y={y + n * 12} fontSize="9" fontWeight={k === 0 ? "600" : "400"} fill={LINE}>
+          {l}
+        </text>
+      ))}
     </svg>
   );
 }

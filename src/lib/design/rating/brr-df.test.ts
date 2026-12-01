@@ -18,13 +18,13 @@ describe("BrR's distribution factors against ALLCON's", () => {
   const r = rateDoubleTee(base);
   it("compare the interior with the governing interior girder (G3, S = 8 ft)", () => {
     const d = compareBrrDf({ ...base, brrDf: { intSingle: 1.143, intMulti: 1.455, extSingle: null, extMulti: null } }, r);
-    expect(d.map((x) => x.ok)).toEqual([true, true]);
+    expect(d.map((x) => x.reason)).toEqual([null, null]);
     expect(d[0].label).toContain("G3");
   });
   it("compare the exterior with the case BrR's value stands for: curb to curb, or trucks on the sidewalk", () => {
     const curb = compareBrrDf({ ...base, brrDf: { intSingle: null, intMulti: null, extSingle: 0.308, extMulti: 0.308 } }, r);
-    expect(curb.every((x) => x.ok && !x.label.includes("sidewalk"))).toBe(true);
+    expect(curb.every((x) => !x.reason && !x.label.includes("sidewalk"))).toBe(true);
     const sw = compareBrrDf({ ...base, brrDf: { intSingle: null, intMulti: null, extSingle: 1.128, extMulti: 1.128 } }, r);
-    expect(sw.every((x) => x.ok && x.label.includes("trucks on the sidewalk"))).toBe(true);
+    expect(sw.every((x) => !x.reason && x.label.includes("trucks on the sidewalk"))).toBe(true);
   });
 });

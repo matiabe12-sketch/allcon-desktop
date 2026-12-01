@@ -302,8 +302,17 @@ export function BrrComparisonTable({ cmp, df, source }: { cmp: ReturnType<typeof
       `a  Pedestrian load: BrR applies it as part of the live load, so it is multiplied by the rating factor with the truck; these calculations apply it once at its full value. With it scaled the same way, these calculations give ${f3(sc.scaled)} for ${ex.name} on ${ex.girder} (BrR ${f3(ex.brr)}). The difference grows with the rating factor.`,
     );
   }
-  if (other.length)
-    notes.push(`b  Not traced to a known difference between the two. Likely sources: the flexural capacity (how each finds f*su), the prestress losses, or the dead load each carries on the girder.`);
+  if (other.length) {
+    // The same difference on every operating rating (and not at inventory) is the flexural capacity: the
+    // live load cancels between vehicles, and the dead load and prestress would move inventory too.
+    const opr = other.filter((o) => o.x && o.x.level === "Operating").map((o) => o.d);
+    const uniform = opr.length >= 3 && opr.length === other.length && Math.max(...opr) - Math.min(...opr) <= 0.003;
+    notes.push(
+      uniform
+        ? `b  Every operating rating differs by the same amount (${pct(Math.min(...opr))} to ${pct(Math.max(...opr))}) while inventory agrees: the difference is in the flexural capacity (Mn), not the loads. Likely source: how each finds f*su and the stress block (which concrete strength each uses where the deck and girder differ).`
+        : `b  Not traced to a known difference between the two. Likely sources: the flexural capacity (how each finds f*su), the prestress losses, or the dead load each carries on the girder.`,
+    );
+  }
   const wrap = (t: string, n = 150) => {
     const out: string[] = [];
     let cur = "";

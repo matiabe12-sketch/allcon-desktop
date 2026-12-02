@@ -3,6 +3,7 @@ import { DesignList } from "@/components/design/design-list";
 import { DesignCatalog, NewDesignMenu } from "@/components/design/design-list-actions";
 import { PageBody, PageHeader } from "@/components/shell/page-header";
 import { Card, CardContent } from "@/components/ui/card";
+import { LinkButton } from "@/components/ui/link-button";
 import { requireUser } from "@/lib/auth/session";
 import { CATEGORIES, kindInfo } from "@/lib/design/kinds";
 import { db } from "@/lib/db";
@@ -20,7 +21,7 @@ export default async function DesignPage() {
 
   return (
     <PageBody>
-      <PageHeader title="Design" description="Highway structures to AASHTO LRFD, worked out as you enter them, with every check and its code reference, and a calc package to print." actions={<NewDesignMenu categories={categories} />} />
+      <PageHeader title="Design" description="Highway structures to AASHTO LRFD, worked out as you enter them, with every check and its code reference, and a calc package to print." actions={<><LinkButton variant="outline" href="/design/verification">Verification</LinkButton><NewDesignMenu categories={categories} /></>} />
       {designs.length === 0 ? (
         <Card>
           <CardContent className="space-y-4 py-5">

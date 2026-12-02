@@ -42,7 +42,7 @@ export const steelFhwa2a: Benchmark = {
       row("Dead load", "DW moment at 36 ft", 120, at(36).M.dw, "kip·ft"),
       row("Shear", "Ratio C of the 7/16 in web", 0.494, shearC(42, 0.4375, 50, 5), "", { tol: 0.002 }),
       row("Shear", "Shear buckling resistance Vcr", 263.2, shear.capacity, "kip"),
-      row("Deflection", "Live load deflection", 0.61, r.deflections[0].deflection, "in", { note: "2.3% under the example; the cause has not been traced.", tol: 0.03 }),
+      row("Deflection", "Live load deflection", 0.61, r.deflections[0].deflection, "in", { note: "The section stiffness is the example's (48,795 against its 48,806 in⁴). Its 0.917 in for the truck is about 2% above what its own sections give on a continuous beam (0.901 in at 0.47 L, uncracked as it states; 0.905 with the positive section throughout); its analysis model isn't given.", tol: 0.03 }),
     ];
   },
 };
@@ -167,7 +167,7 @@ export const steelCaltrans: Benchmark = {
       row("Table 6.2.7-2", "Live load, positive moment span 2", 3455, b.liveEnvelope(1, 82.5).Mpos, "kip·ft", { note: lane }),
       row("Table 6.2.7-2", "Live load, negative moment bent 2", -3426, b.liveEnvelope(0, 110).Mneg, "kip·ft", { note: lane }),
       row("Table 6.2.7-2", "Live load, negative moment bent 3", -3563, b.liveEnvelope(1, 165).Mneg, "kip·ft", { note: lane }),
-      row("Table 6.2.7-2", "Live load, shear at the abutment", 116.2, b.liveEnvelope(0, 0).V, "kip", { note: "2.3% over the example; the cause has not been traced.", tol: 0.025 }),
+      row("Table 6.2.7-2", "Live load, shear at the abutment", 116.2, b.liveEnvelope(0, 0).V, "kip", { note: "The example loads the lane on span 1 only (116.6 kip by that rule); AASHTO 3.6.1.3.1 puts it on every part of the influence line that adds, here span 3's too, which the tool does.", tol: 0.025 }),
       row("Table 6.2.7-6", "Distribution factor, moment, span 1", 0.9, r.df.spans[0].interior.moment, ""),
       row("Table 6.2.7-6", "Distribution factor, moment, span 2", 0.805, r.df.spans[1].interior.moment, ""),
       row("Table 6.2.7-6", "Distribution factor, shear, span 2", 1.082, r.df.spans[1].interior.shear, ""),

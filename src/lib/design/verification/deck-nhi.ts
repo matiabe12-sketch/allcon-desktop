@@ -68,7 +68,7 @@ export const deckNhi: Benchmark = {
       row("Table 2-1", "Slab moment, bay 1 at 0.4", 0.36, slab(at(0, 0.4)), "kip·ft/ft", { tol: 0.03 }),
       row("Table 2-1", "Parapet moment, bay 1 at 0.0", -1.66, parapet(at(0, 0)), "kip·ft/ft", { note: statics, tol: 0.06 }),
       row("Table 2-1", "Parapet moment, bay 1 at 0.4", -0.82, parapet(at(0, 0.4)), "kip·ft/ft", { note: statics, tol: 0.08 }),
-      row("Table 2-2", "Live load moment, positive (with IM)", 6.49, r.pos.MLL, "kip·ft/ft", { note: "Between the example's own strip analysis (6.49) and AASHTO Table A4-1 (6.74) for this deck. The cause of the 2.5% over the example has not been traced.", tol: 0.03 }),
+      row("Table 2-2", "Live load moment, positive (with IM)", 6.49, r.pos.MLL, "kip·ft/ft", { note: "The tool's 37.67 kip·ft per strip (one truck, m = 1.2) matches an independent continuous-beam solution on the girder centerlines to 0.01%. The example's 36.76 comes from a finite element model it doesn't describe; neither a different section, a spread tire load nor supports at the flange reproduce it. AASHTO Table A4-1 gives 6.74 for this deck, above both.", tol: 0.03 }),
       row("Table 2-2", "Live load moment, negative at girder 4 (with IM)", -6.07, neg, "kip·ft/ft"),
       row("Step 2.8", "Bottom bars: depth de", 6.69, r.bottom.de, "in"),
       row("Step 2.8", "Bottom bars: stress block depth a", 0.68, r.bottom.a, "in"),

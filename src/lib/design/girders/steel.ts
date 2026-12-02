@@ -423,7 +423,9 @@ export function designSteelGirder(i: SteelGirderInputs) {
 
   // The girder line, three ways: steel alone (DC1), long-term composite (DC2, DW), short-term composite (live load).
   const stiff = (stage: Stage) => (X: number) => (ES * prop(segAt(X), stage).I) / 144;
-  const deflectAt = i.deflection.check ? spans.flatMap((L, j) => [starts[j] + 0.4 * L, starts[j] + 0.5 * L, starts[j] + 0.6 * L]) : [];
+  // Live load deflection: every 0.05 L from 0.25 to 0.75 L of each span, so the peak (about 0.42–0.47 L in an end span) is not missed.
+  const DEFL_POINTS = Array.from({ length: 11 }, (_, k) => 0.25 + 0.05 * k);
+  const deflectAt = i.deflection.check ? spans.flatMap((L, j) => DEFL_POINTS.map((f) => starts[j] + f * L)) : [];
   // Camber (6.7.2): the dead load deflections at the tenth points of every span.
   const camberAt = spans.flatMap((Ls, j) => Array.from({ length: 9 }, (_, q) => starts[j] + ((q + 1) * Ls) / 10));
   const steelLine = nonprismaticBeam(spans, stiff("steel"), 80, camberAt);
@@ -1283,7 +1285,7 @@ export function designSteelGirder(i: SteelGirderInputs) {
   const deflections = i.deflection.check
     ? spans.map((Ls, j) => {
         let best = 0;
-        for (let r = 3 * j; r < 3 * j + 3; r++) {
+        for (let r = DEFL_POINTS.length * j; r < DEFL_POINTS.length * (j + 1); r++) {
           const il = (X: number) => shortLine.deflectionIL(r, X) * 12; // in per kip
           let truck = 0;
           for (const rear of [14, 30])

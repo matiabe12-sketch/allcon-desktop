@@ -413,7 +413,7 @@ export function dtRatingCalcLines(i: DtInputs, title: string, figures?: { sectio
   } else m(`\\Delta_{fs}\\coloneq ${num(i.options.lossLumpSum)}\\mathrm{ksi}`, "Losses, lump sum (SSHB 9.16.2.2)");
   m("f_{se}\\coloneq f_{pj}-\\Delta_{fs}=", "Effective prestress", "ksi");
   if (s.fsuValid) m(ok("0.5\\cdot f'_{s}", "f_{se}"), "The effective prestress is at least 0.5 f′s, so Eq. 9-17 for f*su applies (SSHB 9.17.4.1)");
-  else text(`The effective prestress, ${num(s.fse, 1)} ksi, is below 0.5 f′s = ${num(0.5 * mt.fpu, 1)} ksi, so Eq. 9-17 alone doesn't give f*su (SSHB 9.17.4.1): it is checked by strain compatibility in section 3.`, "note");
+  else text(`The effective prestress, ${num(s.fse, 1)} ksi, is below 0.5 f′s = ${num(0.5 * mt.fpu, 1)} ksi, so Eq. 9-17 doesn't apply (SSHB 9.17.4.1): f*su comes from strain compatibility in section 3.`, "note");
   m(`f_{ys}\\coloneq${mt.lowRelaxation ? "0.90" : "0.85"}\\cdot f'_{s}=`, mt.lowRelaxation ? "Strand yield stress, low relaxation" : "Strand yield stress, stress-relieved", "ksi");
   m("E_p\\coloneq28500\\mathrm{ksi}", "Strand modulus, AASHTO LRFD 5.4.4.2 (SSHB 9.16.2.1.2: 28,000 ksi)");
 
@@ -501,7 +501,7 @@ export function dtRatingCalcLines(i: DtInputs, title: string, figures?: { sectio
       `f_{ps}\\coloneq ${num(sc.fps, 8)}\\mathrm{ksi}`,
       mt.fpu >= 260 ? "From the strand's stress-strain curve, 270 − 0.04/(ε − 0.007) ksi above ε = 0.0086 (PCI Design Handbook, ASTM A416 strand)" : `From the strand's stress-strain curve, ${mt.fpu === 250 ? "" : `${num(mt.fpu / 250, 3)} × `}(250 − 0.04/(ε − 0.0064)) ksi above ε = 0.0076 (PCI Design Handbook, ASTM A416 strand)`,
     );
-    m("f_{su}\\coloneq\\min\\left(f'_{s}\\cdot\\left(1-\\frac{\\gamma_{p}}{\\beta_1}\\cdot\\frac{\\rho_{p}\\cdot f'_{s}}{f'_{cf}}\\right),f_{ps}\\right)=", sc.fps >= s.cap.fsuEq - 1e-6 ? "Eq. 9-17, which strain compatibility confirms: the strands reach more than it gives" : "Limited to the strain-compatibility stress, below Eq. 9-17's", "ksi");
+    m("f_{su}\\coloneq f_{ps}=", "By strain compatibility: Eq. 9-17 applies only with fse ≥ 0.5 f′s (SSHB 9.17.4.1)", "ksi");
   }
   m("a_{c}\\coloneq\\frac{1.4\\cdot d\\cdot\\rho_{p}\\cdot f_{su}}{f'_{cf}}=", "Depth of the stress block", "in");
   m(ok("a_{c}", "h_f"), "Rectangular section behavior (SSHB 9.17.2)");

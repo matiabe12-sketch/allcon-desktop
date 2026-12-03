@@ -186,9 +186,13 @@ describe.each(fixtures as unknown as { name: string; bridge: Record<string, unkn
 
 describe("the back-calculation over the points of interest (as BrR rates)", () => {
   it("rates HS-20 inventory at exactly 1.0 in flexure before rounding to whole strands", () => {
-    // Built 1990: the original design and the rating share the distribution (no era rule), so the design vehicle rates exactly 1.0.
-    const i: DtInputs = { ...DT_DEFAULTS, bridge: { ...DT_DEFAULTS.bridge, yearBuilt: 1990 }, loads: { ...DT_DEFAULTS.loads, designPcf: DT_DEFAULTS.loads.concPcf }, options: { ...DT_DEFAULTS.options, roundStrands: false, solveWithOverlay: true } };
+    // Built 1990: the original design and the rating share the distribution (no era rule). Jacked at 0.80 f′s
+    // so fse ≥ 0.5 f′s and Eq. 9-17 gives f*su: the strands are then developed within the governing point in
+    // both, and the design vehicle rates exactly 1.0. (With strain compatibility f*su is higher and the
+    // rating's 1.6 development multiplier, which the original design didn't have, can govern nearer the ends.)
+    const i: DtInputs = { ...DT_DEFAULTS, bridge: { ...DT_DEFAULTS.bridge, yearBuilt: 1990 }, materials: { ...DT_DEFAULTS.materials, jackingRatio: 0.8 }, loads: { ...DT_DEFAULTS.loads, designPcf: DT_DEFAULTS.loads.concPcf }, options: { ...DT_DEFAULTS.options, roundStrands: false, solveWithOverlay: true } };
     const r = rateDoubleTee(i);
+    expect(r.solve.fsuValid).toBe(true);
     near(r.solve.govRF, 1, 1e-6, "RF");
     const hs = r.ratings.find((x) => x.name === "HS-20")!;
     near(Math.min(...hs.per.map((p) => p.flexInv.inv)), 1, 1e-6, "flexure inventory");
@@ -535,12 +539,15 @@ describe("strand stress by strain compatibility, where fse < 0.5 f′s (SSHB 9.1
     const C = a <= DT_DEFAULTS.units.flangeThk ? 0.85 * DT_DEFAULTS.materials.fc * g.sec.bf * a : 0.85 * DT_DEFAULTS.materials.fc * ((g.sec.bf - g.sec.bw) * DT_DEFAULTS.units.flangeThk + g.sec.bw * a);
     expect(C).toBeCloseTo(r.solve.As * sc.fps, 3);
   });
-  it("uses the lower of Eq. 9-17 and the strain-compatibility stress", () => {
+  it("below 0.5 f′s uses the strain-compatibility stress, not Eq. 9-17 (SSHB 9.17.4.1)", () => {
+    let n = 0;
     for (const i of [DT_DEFAULTS, { ...DT_DEFAULTS, prestress: { mode: "known" as const, strands: 40 }, materials: { ...DT_DEFAULTS.materials, jackingRatio: 0.5 } }]) {
       const s = rateDoubleTee(i).solve;
       if (!s.sc) continue;
-      expect(s.cap.fsu).toBeCloseTo(Math.min(s.cap.fsuEq, s.sc.fps), 6);
+      n++;
+      expect(s.cap.fsu).toBeCloseTo(s.sc.fps, 6);
     }
+    expect(n).toBeGreaterThan(0);
     const dsc = strainCompat(10, { bf: 60, bw: 10, A: 500, I: 10000, yb: 12 }, 15, DT_DEFAULTS.materials, 3, 5, 100, 4000, 3);
     expect(dsc.fps).toBeLessThan(250); // a heavily reinforced section: the strands stay well below f′s
   });

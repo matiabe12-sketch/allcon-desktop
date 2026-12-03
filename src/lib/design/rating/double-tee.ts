@@ -269,7 +269,8 @@ export const Ec = (fc: number) => 33000 * 0.145 ** 1.5 * Math.sqrt(fc);
 
 export type Flexure = ReturnType<typeof flexure>;
 /** Mn (kip·ft) for strands As at depth d; fsuCap limits the strand stress (development, 9.28). */
-function flexure(As: number, sec: { bf: number; bw: number }, d: number, m: DtInputs["materials"], hf: number, fcFlange: number, fsuCap: number | null = null) {
+/** fsuBase: f*su in place of Eq. 9-17 (strain compatibility, where fse < 0.5 f′s); fsuCap: an upper limit (development). */
+function flexure(As: number, sec: { bf: number; bw: number }, d: number, m: DtInputs["materials"], hf: number, fcFlange: number, fsuCap: number | null = null, fsuBase: number | null = null) {
   const fc = fcFlange;
   const fpu = m.fpu;
   const g = m.gammaStar;
@@ -277,7 +278,7 @@ function flexure(As: number, sec: { bf: number; bw: number }, d: number, m: DtIn
   const b = sec.bf;
   const bw = sec.bw;
   const rho = As / (b * d);
-  let fsu = fpu * (1 - (g / b1) * ((rho * fpu) / fc)); // 9-17
+  let fsu = fsuBase ?? fpu * (1 - (g / b1) * ((rho * fpu) / fc)); // strain compatibility, or 9-17
   if (fsuCap !== null) fsu = Math.min(fsu, fsuCap);
   const a = (1.4 * d * rho * fsu) / fc;
   let Mn: number;
@@ -808,20 +809,20 @@ export function rateDoubleTee(i: DtInputs) {
     const fcF = deck ? deck.fc : m.fc;
     const fsx = fseOf(As);
     // Eq. 9-17 holds only with fse ≥ 0.5 f′s (SSHB 9.17.4.1); below it, f*su by strain compatibility
-    // where that is lower.
+    // (the rigorous method the article then calls for, as BrR does), not capped at Eq. 9-17.
     const sc = fsx < 0.5 * m.fpu - 1e-9 && AsE > 0 ? strainCompat(AsE, g.sec, d, m, hf, fcF, fsx, Ec(m.fc), cg) : null;
     const eq = flexure(AsE, g.sec, d, m, hf, fcF);
-    const scCap = sc && sc.fps < eq.fsu ? sc.fps : null;
-    let cap: number | null = scCap;
+    const scF = sc ? sc.fps : null;
+    let cap: number | null = null;
     if (x !== null) {
       // Development (SSHB 9.28): fse over the transfer length, rising to f*su over the development length.
       const xe = Math.min(x, L - x) + ext; // ft from the girder's end
-      const fsuFull = scCap ?? eq.fsu;
+      const fsuFull = scF ?? eq.fsu;
       const ld = (devFactor * (fsuFull - (2 / 3) * fsx) * db) / 12; // ft
       const dev = xe <= lt ? (fsx * xe) / lt : xe >= ld ? null : fsx + ((xe - lt) / Math.max(1e-9, ld - lt)) * (fsuFull - fsx);
-      if (dev !== null) cap = cap === null ? dev : Math.min(cap, dev);
+      if (dev !== null) cap = dev;
     }
-    const f = flexure(AsE, g.sec, d, m, hf, fcF, cap);
+    const f = flexure(AsE, g.sec, d, m, hf, fcF, cap, scF);
     return { ...f, Mn: f.Mn * dmg.factor, MnSection: f.Mn, factor: dmg.factor, As: AsE, lostArea: As - AsE, cg, d, h, hf, fcFlange: fcF, sc, fsuEq: eq.fsu };
   };
   const D = (g: Girder, solve: boolean, x: number) => {
@@ -991,8 +992,8 @@ export function rateDoubleTee(i: DtInputs) {
     return { fi, top, bottom, topLim, botLim, ok: top.top <= topLim + 1e-9 && bottom.bottom <= botLim + 1e-9 };
   })();
   {
-    const hD = u.depth + (deck ? deck.thk : 0);
-    const full = flexure(As, b.secInt, hD - cg, m, u.flangeThk + (deck ? deck.thk : 0), deck ? deck.fc : m.fc);
+    // f*su as the rating takes it: Eq. 9-17, or strain compatibility where fse < 0.5 f′s.
+    const full = capacity(girders.find((g) => !g.ext) ?? girders[0], As);
     ldDev = (1.6 * (full.fsu - (2 / 3) * fse) * db) / 12;
   }
   for (const c of cond.units) {

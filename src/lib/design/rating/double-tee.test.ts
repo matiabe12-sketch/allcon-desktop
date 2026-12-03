@@ -88,24 +88,29 @@ it("by default rates the final tension at 6√f′c (MBE 6B.5.3.3), the prestres
 });
 
 it("by default solves without the asphalt (the original design) and rates with it (BRM 1.7.2(A))", () => {
-  const exact = { ...DT_DEFAULTS.options, roundStrands: false };
+  // The lump sum of losses: itemized losses take today's dead load (with the asphalt), which would move the strands where tension governs.
+  const exact = { ...DT_DEFAULTS.options, roundStrands: false, losses: "lump" as const };
   // One density for design and rating here, so only the asphalt differs.
   const one = { ...DT_DEFAULTS.loads, designPcf: DT_DEFAULTS.loads.concPcf };
-  const bare = rateDoubleTee({ ...DT_DEFAULTS, loads: { ...one, asphalt: 0 }, options: exact });
-  const paved = rateDoubleTee({ ...DT_DEFAULTS, loads: { ...one, asphalt: 4 }, options: exact });
+  // Built 1990: no era distribution, so the bare deck rates exactly 1.0.
+  const b90 = { ...DT_DEFAULTS.bridge, yearBuilt: 1990 };
+  const bare = rateDoubleTee({ ...DT_DEFAULTS, bridge: b90, loads: { ...one, asphalt: 0 }, options: exact });
+  const paved = rateDoubleTee({ ...DT_DEFAULTS, bridge: b90, loads: { ...one, asphalt: 4 }, options: exact });
   // The same prestress: the overlay isn't designed for…
   near(paved.solve.nStrands, bare.solve.nStrands, 1e-9, "strands");
   // …so it lowers the HS-20 rating below 1.0.
-  const flex = (r: ReturnType<typeof rateDoubleTee>) => Math.min(...r.ratings[0].per.map((p) => p.flexInv.inv));
+  // The governing HS-20 inventory rating (flexure or tension, whichever set the strands).
+  const flex = (r: ReturnType<typeof rateDoubleTee>) => r.ratings[0].govInv.inv.inv;
   near(flex(bare), 1, 1e-6, "bare");
   expect(flex(paved)).toBeLessThan(0.99);
   // With the asphalt taken as original, it's designed for: 1.0 again.
-  const orig = rateDoubleTee({ ...DT_DEFAULTS, loads: { ...one, asphalt: 4 }, options: { ...exact, solveWithOverlay: true } });
+  const orig = rateDoubleTee({ ...DT_DEFAULTS, bridge: b90, loads: { ...one, asphalt: 4 }, options: { ...exact, solveWithOverlay: true } });
   near(flex(orig), 1, 1e-6, "original asphalt");
 });
 
 it("designs at the era's 150 pcf and rates at BRM Table 1-1's 163 pcf (SSHB 3.3.6)", () => {
-  const exact = { ...DT_DEFAULTS.options, roundStrands: false };
+  // The lump sum of losses: itemized losses take today's unit weight, which would move the strands where tension governs.
+  const exact = { ...DT_DEFAULTS.options, roundStrands: false, losses: "lump" as const };
   const split = rateDoubleTee({ ...DT_DEFAULTS, options: exact });
   const at150 = rateDoubleTee({ ...DT_DEFAULTS, loads: { ...DT_DEFAULTS.loads, concPcf: 150 }, options: exact });
   const at163 = rateDoubleTee({ ...DT_DEFAULTS, loads: { ...DT_DEFAULTS.loads, designPcf: 163 }, options: exact });
@@ -181,7 +186,8 @@ describe.each(fixtures as unknown as { name: string; bridge: Record<string, unkn
 
 describe("the back-calculation over the points of interest (as BrR rates)", () => {
   it("rates HS-20 inventory at exactly 1.0 in flexure before rounding to whole strands", () => {
-    const i: DtInputs = { ...DT_DEFAULTS, loads: { ...DT_DEFAULTS.loads, designPcf: DT_DEFAULTS.loads.concPcf }, options: { ...DT_DEFAULTS.options, roundStrands: false, solveWithOverlay: true } };
+    // Built 1990: the original design and the rating share the distribution (no era rule), so the design vehicle rates exactly 1.0.
+    const i: DtInputs = { ...DT_DEFAULTS, bridge: { ...DT_DEFAULTS.bridge, yearBuilt: 1990 }, loads: { ...DT_DEFAULTS.loads, designPcf: DT_DEFAULTS.loads.concPcf }, options: { ...DT_DEFAULTS.options, roundStrands: false, solveWithOverlay: true } };
     const r = rateDoubleTee(i);
     near(r.solve.govRF, 1, 1e-6, "RF");
     const hs = r.ratings.find((x) => x.name === "HS-20")!;
@@ -541,9 +547,9 @@ describe("strand stress by strain compatibility, where fse < 0.5 f′s (SSHB 9.1
 });
 
 it("flags a design tension the stems can't meet, keeping the strands strength and minimum steel need", () => {
-  // The 17 in default units over 30 ft: the exterior girders reach about 0.97 in tension before the
-  // strands fill the stems' lower half.
-  const r = rateDoubleTee({ ...DT_DEFAULTS, loads: { ...DT_DEFAULTS.loads, asphalt: 0 } });
+  // The 17 in default units over 33 ft: the girders fall short in tension before the strands fill the
+  // stems' lower half.
+  const r = rateDoubleTee({ ...DT_DEFAULTS, span: 33, structureLength: 34, loads: { ...DT_DEFAULTS.loads, asphalt: 0 } });
   expect(r.solve.serviceMet).toBe(false);
 });
 

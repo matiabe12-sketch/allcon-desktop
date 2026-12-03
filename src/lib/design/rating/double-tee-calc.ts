@@ -75,11 +75,11 @@ function eraDistribution(
   text: (t: string, style?: "heading" | "subheading" | "note") => void,
 ) {
   const e = r.era;
-  if (!e || e.rule === "current" || g.ext || i.prestress.mode !== "back-calculate") return;
+  if (!e || e.rule === "current" || (g.ext && (r.df.ext.method !== "sd" || g.caseName.startsWith("trucks on"))) || i.prestress.mode !== "back-calculate") return;
   text(
     e.rule === "slab"
-      ? `Original design:- Built in ${i.bridge.yearBuilt}, before the 12th Edition (1977). The 9th to 11th Editions (1965–1973) distributed the wheels of a multi-beam deck as for a slab: each wheel over a width E = 4 + 0.06L, at most 7 ft (1973, Art. 1.3.2(C), Case B). That factor sets the prestress; the rating uses the current S/D.`
-      : `Original design:- Built in ${i.bridge.yearBuilt}, under the 12th or 13th Edition (1977–1983). Their multi-beam formula (from NCHRP Report 83) used an effective spacing (12NL + 9)/Ng over D = 5 + NL/10 + (3 − 2NL/7)(1 − C/3)² for C ≤ 3, or 5 + NL/10 for C > 3, with C = K·W/L and K = √(EI/2GJ), the same K as the current Specifications' without a deck slab. That factor sets the prestress; the rating uses the current S/D.`,
+      ? `Original design:- Built in ${i.bridge.yearBuilt}, before the 12th Edition (1977). The 9th to 11th Editions (1965–1973) distributed the wheels of a multi-beam deck as for a slab: each wheel over a width E = 4 + 0.06L, at most 7 ft (1973, Art. 1.3.2(C), Case B). That factor sets the prestress${r.df.ext.method === "sd" ? " of every unit, the edge units included" : ""}; the rating uses the current S/D.`
+      : `Original design:- Built in ${i.bridge.yearBuilt}, under the 12th or 13th Edition (1977–1983). Their multi-beam formula (from NCHRP Report 83) used an effective spacing (12NL + 9)/Ng over D = 5 + NL/10 + (3 − 2NL/7)(1 − C/3)² for C ≤ 3, or 5 + NL/10 for C > 3, with C = K·W/L and K = √(EI/2GJ), the same K as the current Specifications' without a deck slab. That factor sets the prestress${r.df.ext.method === "sd" ? " of every unit, the edge units included" : ""}; the rating uses the current S/D.`,
     "note",
   );
   if (e.rule === "slab") {
@@ -585,16 +585,16 @@ export function dtRatingCalcLines(i: DtInputs, title: string, figures?: { sectio
     m(`S\\coloneq ${num(g.S, 10)}\\mathrm{ft}`, "Girder spacing");
     m("DF_{m}\\coloneq\\frac{S}{5.5\\mathrm{ft}}=", "Interior, two or more lanes (SSHB Table 3.23.1)");
     m("DF_{s}\\coloneq\\frac{S}{7.0\\mathrm{ft}}=", "Interior, one lane");
-  } else if (!g.ext && r.df.int.method === "sd") {
+  } else if (r.df.int.method === "sd" && (!g.ext || (r.df.ext.method === "sd" && !g.caseName.startsWith("trucks on")))) {
     if (!deck) text("Without a composite deck the units sit side by side with their flanges as the deck, joined at the shear keys: a multi-beam deck, distributed by S/D (SSHB 3.23.4.3). K measures the units' stiffness in bending against twisting.", "note");
     const sec = r.secInt;
-    m(`S\\coloneq ${num(g.S, 10)}\\mathrm{ft}`, "Width of the unit (center to center)");
+    m(`S\\coloneq ${num(g.S, 10)}\\mathrm{ft}`, g.ext ? "Spacing to the next unit" : "Width of the unit (center to center)");
     m(`N_L\\coloneq ${r.geo.NL}`, `Design lanes on the ${num(roadwayWidth(i), 2)} ft roadway between the curbs (SSHB 3.6.2, 3.6.3: 12 ft lanes, two from 20 to 24 ft)`);
     m(`W\\coloneq ${num(r.geo.roadW, 10)}\\mathrm{ft}`, "Overall width of the bridge");
     m(`K\\coloneq\\sqrt{\\frac{1.2\\cdot ${num(sec.I, 8)}\\mathrm{in}^{4}}{${num(sec.J, 8)}\\mathrm{in}^{4}}}=`, "K = √((1 + μ) I/J), μ = 0.2. J, the St. Venant torsion constant, is solved on the unit's shape (flange, tapered stems and their junctions) by finite elements, since it has no exact formula for a double tee");
     m("C\\coloneq K\\cdot\\min\\left(\\frac{W}{L},1\\right)=", "SSHB 3.23.4.3");
     m("D_m\\coloneq\\left(5.75-0.5\\cdot N_L+0.7\\cdot N_L\\cdot\\left(1-0.2\\cdot C\\right)^{2}\\right)\\cdot\\mathrm{ft}=", "With the bridge's design lanes", "ft");
-    m("DF_{m}\\coloneq\\min\\left(\\frac{S}{D_m},1\\right)=", "Interior; the load fraction need not be greater than 1 (SSHB 3.23.4.3)");
+    m("DF_{m}\\coloneq\\min\\left(\\frac{S}{D_m},1\\right)=", g.ext ? "Exterior: SSHB 3.23.4.3 gives one fraction for every unit of a multi-beam deck, the edge units included; at most 1" : "Interior; the load fraction need not be greater than 1 (SSHB 3.23.4.3)");
     m("DF_{s}\\coloneq DF_{m}=", "The legal and permit vehicles too: SSHB 3.23.4.3 gives one fraction for multi-beam decks, with NL the bridge's design lanes, whatever the lanes loaded");
     if (r.df.int.rootIJ !== null) text(`√(I/J) = ${num(r.df.int.rootIJ, 2)}, within S/D's limit of 5.0, and the skew, ${num(i.skew)}°, within 45° (SSHB 3.23.4.3).`, "note");
   } else {
@@ -605,7 +605,8 @@ export function dtRatingCalcLines(i: DtInputs, title: string, figures?: { sectio
     given(`DF_{s}\\coloneq ${num(g.dfSingle, 10)}`, "One lane");
   }
   if (i.options.dfOverride && !r.condition.alone) given(`DF_{s}\\coloneq ${num(g.dfSingle, 10)}`, "One lane, as entered");
-  const gTyp = r.girders.find((q) => !q.ext && q.i === r.geo.iTyp + 1);
+  // The worked girder when it is on the multi-beam rule (an edge unit too, when it takes S/D); else the typical interior unit.
+  const gTyp = !g.ext || (r.df.ext.method === "sd" && !g.caseName.startsWith("trucks on")) ? g : r.girders.find((q) => !q.ext && q.i === r.geo.iTyp + 1);
   if (gTyp) eraDistribution(i, r, gTyp, m, text);
   const stems = stemCheck(i, r);
   if (stems) text(stems, "note");

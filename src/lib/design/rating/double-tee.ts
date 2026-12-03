@@ -537,7 +537,8 @@ function buildGirders(i: DtInputs) {
   const eraRule = sdIn ? multiBeamEra(i.bridge.yearBuilt) : null;
   const eraAt = (k: number) => {
     if (!eraRule || eraRule === "current") return null;
-    const S = dfInterior(k).S;
+    // An edge unit (on the multi-beam rule, as the interiors): the spacing to the next unit.
+    const S = k === 0 || k === nU - 1 ? spacingAt(k === 0 ? 0 : k - 1) / 12 : dfInterior(k).S;
     if (eraRule === "slab") {
       const E = Math.min(7, 4 + 0.06 * L); // ft, the width one wheel spreads over
       return { rule: eraRule, S, E, DF: S / E };
@@ -564,7 +565,19 @@ function buildGirders(i: DtInputs) {
   const mountable = walks.length > 0 && ld.sidewalkMountable;
   const pedKlf = walks.length && ld.pedestrians ? (pedPsf * pedWidth) / nU / 1000 : 0;
   const curbFace = sidewalks.length ? i.roadway.curbFaceOffset : i.roadway.railFaceOffset;
-  const dfExt = { multi: lever(NL > 1, curbFace), single: lever(false, curbFace) };
+  /**
+   * Exterior units. A multi-beam deck (S/D within its range) gives every unit the one fraction S/D
+   * (SSHB 3.23.4.3 has no separate rule for the edge units), as CDOT's B-17-DL model does, with S the
+   * spacing to the next unit. Otherwise the lever rule, the wheel 2 ft from the rail or curb face.
+   */
+  const extSD = sdIn && !dfInt.outOfRange;
+  const dfExterior = (k: number, faceIn: number) => {
+    const S = spacingAt(k === 0 ? 0 : k - 1) / 12;
+    if (extSD) return { multi: Math.min(1, S / dfInt.multi.D), single: Math.min(1, S / dfInt.single.D), sd: true };
+    return { multi: lever(NL > 1, faceIn, k).DF, single: lever(false, faceIn, k).DF, sd: false };
+  };
+  const ext0 = dfExterior(0, curbFace);
+  const dfExt = { multi: { DF: ext0.multi }, single: { DF: ext0.single }, method: extSD ? ("sd" as const) : ("lever" as const) };
 
   // Dead loads per girder (klf, kip). Without a deck, each load on the girder it sits on; with a
   // composite deck, the girder, deck and diaphragms on the girder (DC1) and the rest shared equally.
@@ -629,7 +642,7 @@ function buildGirders(i: DtInputs) {
     const ext = gi === 1 || gi === nU;
     const sec = section(u, geo[k].bf, ext && u.exteriorTrimmed && !u.layout ? 3 : 4);
     const dfI = ext ? null : dfInterior(k);
-    const extDF = ext ? { multi: lever(NL > 1, curbFace, k).DF, single: lever(false, curbFace, k).DF } : null;
+    const extDF = ext ? dfExterior(k, curbFace) : null;
     const multiD = ov ? (ext ? ov.extMulti : ov.intMulti) : ext ? extDF!.multi : dfI!.multi;
     const singleD = ov ? (ext ? ov.extSingle : ov.intSingle) : ext ? extDF!.single : dfI!.single;
     girders.push({
@@ -646,7 +659,8 @@ function buildGirders(i: DtInputs) {
       dfSingle: alone ? isolated(k, false, curbFace) : singleD,
       dfMultiDesign: multiD,
       dfSingleDesign: singleD,
-      dfSolve: !ov && !ext && eraDF ? eraDF(k) : multiD,
+      // The original design: its era's multi-beam rule for every unit it covers (the edge units too when they take S/D).
+      dfSolve: !ov && (!ext || extSD) && eraDF ? eraDF(k) : multiD,
       pedKlf: sidewalks.length ? pedKlf : 0,
       caseName: sidewalks.length ? (pedKlf > 0 ? "curb to curb, with pedestrians" : "curb to curb") : "",
       lever: dfI && !ov ? { single: dfI.leverSingle, multi: dfI.leverMulti } : null,

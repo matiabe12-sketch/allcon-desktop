@@ -868,10 +868,30 @@ export function dtRatingCalcLines(i: DtInputs, title: string, figures?: { sectio
   text("Governing ratings (all girders, points and checks)", "subheading");
   // The summary table when the figures are drawn; the same as a list otherwise.
   if (figures?.summary) lines.push({ region: figures.summary });
-  else for (const v of r.ratings)
-    text(
-      `${v.name}: inventory RF ${num(v.govInv.inv.inv, 3)} (${num(v.invTons, 1)} T), ${checkName(v.govInv.inv.check)} on ${v.govInv.g} at ${num(v.govInv.inv.x, 2)} ft; operating RF ${num(v.govOpr.opr.opr, 3)} (${num(v.oprTons, 1)} T), ${checkName(v.govOpr.opr.check)} on ${v.govOpr.g} at ${num(v.govOpr.opr.x, 2)} ft.${v.posting !== "—" ? ` ${v.posting}.` : ""}`,
-    );
+  else {
+    for (const v of r.ratings) {
+      const opr = `operating RF ${num(v.govOpr.opr.opr, 3)} (${num(v.oprTons, 1)} T), ${checkName(v.govOpr.opr.check)} on ${v.govOpr.g} at ${num(v.govOpr.opr.x, 2)} ft`;
+      const inv = `inventory RF ${num(v.govInv.inv.inv, 3)} (${num(v.invTons, 1)} T), ${checkName(v.govInv.inv.check)} on ${v.govInv.g} at ${num(v.govInv.inv.x, 2)} ft; `;
+      text(`${v.name}: ${v.cls === "design" ? inv : ""}${opr}.${v.posting !== "—" ? ` ${v.posting}.` : ""}`);
+    }
+    if (r.ratings.some((v) => v.cls !== "design")) text("Legal, permit and emergency vehicles are rated at the operating level; posting follows their operating ratings (BRM 1.15.1).", "note");
+  }
+  // Why the design vehicle can rate below the 1.0 the strands were found for.
+  const hsv = r.ratings.find((v) => v.cls === "design");
+  if (hsv && s.mode === "back-calculate" && hsv.govInv.inv.inv < 1 - 5e-4) {
+    const gInv = r.girders.find((q) => q.name === hsv.govInv.g);
+    const why: string[] = [];
+    if (i.loads.designPcf !== i.loads.concPcf) why.push(`the concrete at today's ${num(i.loads.concPcf)} pcf (BRM Table 1-1), where the design took ${num(i.loads.designPcf)} pcf`);
+    if (r.era && r.era.rule !== "current" && gInv && gInv.dfMulti > gInv.dfSolve + 1e-9) why.push(`today's distribution factor, ${num(gInv.dfMulti, 3)} (SSHB 3.23.4.3), where the ${i.bridge.yearBuilt} design took ${num(gInv.dfSolve, 3)}`);
+    if (i.loads.asphalt > 0 && !i.options.solveWithOverlay) why.push(`the ${num(i.loads.asphalt)} in asphalt, placed after the original design`);
+    if (r.condition.active) why.push("the condition as inspected");
+    const list = why.length > 1 ? `${why.slice(0, -1).join(", ")} and ${why[why.length - 1]}` : why[0];
+    if (why.length)
+      text(
+        `HS-20 inventory:- The strands are those of the original design, which meets its own limits (section 7). The rating takes ${list}. ${why.length > 1 ? "Together these bring" : "This brings"} the HS-20 inventory rating to ${num(hsv.govInv.inv.inv, 3)}: ${checkName(hsv.govInv.inv.check)} on ${hsv.govInv.g} at ${num(hsv.govInv.inv.x, 2)} ft. The inventory rating is reported as it is; posting follows the legal loads at the operating level (BRM 1.15.1).`,
+        "note",
+      );
+  }
   if (workedName) {
     text(`Example: ${workedName}, operating rating for flexure`, "note");
     vehicleWorking();

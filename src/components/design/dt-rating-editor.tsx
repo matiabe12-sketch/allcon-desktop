@@ -504,6 +504,11 @@ export function DtRatingEditor({ design, projects }: { design: { id: string; nam
                   designId={design.id}
                   sketch={i.sketch}
                   onRemove={removeSketch}
+                  onSection={(section) => {
+                    const { section: _old, ...rest } = i.sketch!;
+                    void _old;
+                    set("sketch")(section ? { ...rest, section } : rest);
+                  }}
                   onReadCallouts={
                     i.sketch.text?.length
                       ? () => {

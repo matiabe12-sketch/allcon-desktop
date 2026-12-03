@@ -160,7 +160,13 @@ export const unitDamaged = (c: DtUnitCondition) => c.lostStrands > 0 || (c.corro
 export const conditionActive = (c: DtCondition | undefined) => !!c && (c.jointsFailed || c.units.some(unitDamaged));
 
 /** text: a PDF sketch's text lines, for its callouts (none for a scan or a picture). */
-export type DtSketch = { name: string; pages: { key: string; width: number; height: number }[]; text?: string[] };
+export type DtSketch = {
+  name: string;
+  pages: { key: string; width: number; height: number }[];
+  text?: string[];
+  /** The typical section on the sketch, for the calc package: its page and box (fractions of the page, left/top/right/bottom). */
+  section?: { page: number; box: [number, number, number, number] };
+};
 
 export const DT_DEFAULTS: DtInputs = {
   bridge: { id: "", facility: "", feature: "", owner: "", yearBuilt: 1970, nbiSuper: 6, loadInducedDistress: false, nearInterstate: false, inspection: "", rater: "", checker: "" },

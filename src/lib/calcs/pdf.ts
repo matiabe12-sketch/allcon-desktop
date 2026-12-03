@@ -1,5 +1,5 @@
 import "server-only";
-import { PDFDocument, rgb, StandardFonts, type PDFFont, type PDFPage } from "@cantoo/pdf-lib";
+import { PDFDocument, rgb, StandardFonts, type PDFFont, type PDFImage, type PDFPage } from "@cantoo/pdf-lib";
 import { liteAdaptor } from "mathjax-full/js/adaptors/liteAdaptor.js";
 import { RegisterHTMLHandler } from "mathjax-full/js/handlers/html.js";
 import { TeX } from "mathjax-full/js/input/tex.js";
@@ -61,7 +61,19 @@ function setMath(latex: string, size: number, color = "#171717"): Math | null {
 // --- drawing ---------------------------------------------------------------------------------------
 
 /** Helvetica for the sheet; `text` holds each font face text regions use ("serif bold italic"). */
-type Fonts = { regular: PDFFont; bold: PDFFont; italic: PDFFont; text: Map<string, PDFFont> };
+/** images: the pictures embedded in drawings (an <image> with a PNG or JPEG data URL), embedded once each. */
+type Fonts = { regular: PDFFont; bold: PDFFont; italic: PDFFont; text: Map<string, PDFFont>; images: Map<string, PDFImage> };
+
+/** The <image> elements of an SVG that carry a PNG or JPEG data URL (the SVG drawer leaves them out). */
+const IMAGE_TAG = /<image\b([^>]*?)\/?>(?:<\/image>)?/g;
+const dataImages = (svg: string) =>
+  [...svg.matchAll(IMAGE_TAG)]
+    .map((m) => {
+      const attr = (n: string) => m[1].match(new RegExp(`(?:^|\\s)${n}="([^"]*)"`))?.[1];
+      const href = attr("href") ?? attr("xlink:href") ?? "";
+      return { href, x: Number(attr("x") ?? 0), y: Number(attr("y") ?? 0), width: Number(attr("width") ?? 0), height: Number(attr("height") ?? 0) };
+    })
+    .filter((im) => /^data:image\/(png|jpeg);base64,/.test(im.href));
 
 // The PDF's standard fonts for each text font: regular, bold, italic, bold italic.
 const FACES: Record<TextFont, [StandardFonts, StandardFonts, StandardFonts, StandardFonts]> = {
@@ -136,7 +148,15 @@ class Sheet {
   /** An SVG drawing with its top left at (x, y), at a size, on white (not over the grid). */
   picture(svg: string, x: number, y: number, width: number, height: number) {
     this.page.drawRectangle({ x: x * K, y: (this.height - y - height) * K, width: width * K, height: height * K, color: rgb(1, 1, 1) });
-    this.page.drawSvg(svg, { x: x * K, y: (this.height - y) * K, width: width * K, height: height * K, fonts: { Helvetica: this.fonts.regular } });
+    // Embedded pictures are drawn as images, scaled as the SVG's viewBox is; the rest as SVG.
+    const vb = svg.match(/viewBox="0 0 ([\d.]+) ([\d.]+)"/);
+    const sx = vb ? width / Number(vb[1]) : 1;
+    const sy = vb ? height / Number(vb[2]) : 1;
+    for (const im of dataImages(svg)) {
+      const img = this.fonts.images.get(im.href);
+      if (img) this.page.drawImage(img, { x: (x + im.x * sx) * K, y: (this.height - y - (im.y + im.height) * sy) * K, width: im.width * sx * K, height: im.height * sy * K });
+    }
+    this.page.drawSvg(svg.replace(IMAGE_TAG, ""), { x: x * K, y: (this.height - y) * K, width: width * K, height: height * K, fonts: { Helvetica: this.fonts.regular } });
   }
 
   dot(x: number, y: number, r: number, hex: string) {
@@ -349,7 +369,19 @@ export async function calcPdf(data: CalcData, results: Map<string, Result>, opti
   pdf.setTitle(options.title);
   pdf.setCreator("allcon calcs");
   pdf.setProducer("allcon");
-  const fonts: Fonts = { regular: await pdf.embedFont(StandardFonts.Helvetica), bold: await pdf.embedFont(StandardFonts.HelveticaBold), italic: await pdf.embedFont(StandardFonts.HelveticaOblique), text: new Map() };
+  const fonts: Fonts = { regular: await pdf.embedFont(StandardFonts.Helvetica), bold: await pdf.embedFont(StandardFonts.HelveticaBold), italic: await pdf.embedFont(StandardFonts.HelveticaOblique), text: new Map(), images: new Map() };
+  for (const r of data.regions) {
+    if (r.kind !== "image") continue;
+    for (const im of dataImages(r.svg)) {
+      if (fonts.images.has(im.href)) continue;
+      const bytes = Buffer.from(im.href.slice(im.href.indexOf(",") + 1), "base64");
+      try {
+        fonts.images.set(im.href, im.href.startsWith("data:image/png") ? await pdf.embedPng(bytes) : await pdf.embedJpg(bytes));
+      } catch {
+        // A picture that won't embed is left out; the rest of the drawing still prints.
+      }
+    }
+  }
   for (const r of data.regions) {
     if (r.kind !== "text") continue;
     const look = textLook(r);

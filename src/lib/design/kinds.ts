@@ -430,6 +430,17 @@ function siaConditionOf(v: unknown): DtInputs["siaCondition"] {
   };
 }
 
+/** The sketch's typical-section box, when it is a sensible one on one of its pages. */
+function sketchSectionOf(v: unknown, pages: number): { section: { page: number; box: [number, number, number, number] } } | null {
+  if (!v || typeof v !== "object") return null;
+  const o = v as { page?: unknown; box?: unknown };
+  const page = Number(o.page);
+  if (!Number.isInteger(page) || page < 0 || page >= pages || !Array.isArray(o.box) || o.box.length !== 4) return null;
+  const b = o.box.map(Number) as [number, number, number, number];
+  if (b.some((x) => !Number.isFinite(x) || x < 0 || x > 1) || b[2] - b[0] < 0.02 || b[3] - b[1] < 0.02) return null;
+  return { section: { page, box: b } };
+}
+
 export function dtRatingInputs(saved: unknown): DtInputs {
   const s = (saved && typeof saved === "object" ? saved : {}) as Partial<DtInputs>;
   const d = DT_DEFAULTS;
@@ -512,6 +523,7 @@ export function dtRatingInputs(saved: unknown): DtInputs {
               .slice(0, 6)
               .map((p) => ({ key: p.key, width: Number(p.width) || 0, height: Number(p.height) || 0 })),
             ...(Array.isArray(s.sketch.text) ? { text: s.sketch.text.filter((l): l is string => typeof l === "string").slice(0, 600).map((l) => l.slice(0, 400)) } : {}),
+            ...(sketchSectionOf(s.sketch.section, s.sketch.pages.length) ?? {}),
           }
         : null,
     dimsChecked: s.dimsChecked === true,

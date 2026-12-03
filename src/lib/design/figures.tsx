@@ -38,6 +38,7 @@ import { designGirder, spanInputs, type GirderInputs } from "./girders/prestress
 import { designColumn, type ColumnInputs } from "./piers/column";
 import { ColumnSketch } from "@/components/design/column-sketch";
 import { compareBrr, compareBrrDf } from "./rating/brr";
+import type { SketchPicture } from "./rating/sketch-section";
 import { rateDoubleTee, type DtInputs } from "./rating/double-tee";
 import { designSign, type SignInputs } from "./signs/cantilever";
 import type { StmResult } from "./stm/strut-tie";
@@ -130,7 +131,22 @@ export function girderFigures(i: GirderInputs) {
 
 export const signFigures = (i: SignInputs) => ({ section: figure(<SignSketch inputs={i} result={designSign(i)} />) });
 
-export function dtFigures(i: DtInputs) {
+/** The typical section from the inspection sketch, as a figure the width of the page, with its source below. */
+function sketchFigure(p: SketchPicture): Figure {
+  const W = 664; // the page's content width less the region's padding
+  const ih = Math.round((W * p.height) / p.width);
+  const H = ih + 18;
+  const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/"/g, "&quot;");
+  const svg =
+    `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" font-family="Helvetica, Arial, sans-serif" role="img" aria-label="Typical section">` +
+    `<image x="0" y="0" width="${W}" height="${ih}" preserveAspectRatio="xMidYMid meet" href="${p.href}" xlink:href="${p.href}"/>` +
+    `<text x="${W / 2}" y="${ih + 13}" text-anchor="middle" font-size="9" font-style="italic" fill="#525252">Typical section, from the inspection sketch (${esc(p.name.replace(/\.(pdf|png|jpe?g|webp)$/i, ""))})</text>` +
+    `</svg>`;
+  return { kind: "image", width: W, height: H, svg };
+}
+
+/** sketch: the typical section cut from the inspection sketch, used in place of ALLCON's drawing when given. */
+export function dtFigures(i: DtInputs, sketch?: SketchPicture | null) {
   const r = rateDoubleTee(i);
   const title = `Rating summary (LFR): ${i.bridge.id || "the bridge"}${i.bridge.facility ? `, ${i.bridge.facility}` : ""}`;
   let comparison: Figure | undefined;
@@ -144,7 +160,7 @@ export function dtFigures(i: DtInputs) {
       // BrR's table can't be read: the calc goes without the comparison.
     }
   }
-  return { section: figure(<DtSectionSketch inputs={i} layout={r.geo} cg={r.solve.cg} />), summary: figure(<RatingSummaryTable r={r} title={title} />), girders: figure(<GirderRatingTable r={r} />), ...(comparison ? { comparison } : {}) };
+  return { section: sketch ? sketchFigure(sketch) : figure(<DtSectionSketch inputs={i} layout={r.geo} cg={r.solve.cg} />), summary: figure(<RatingSummaryTable r={r} title={title} />), girders: figure(<GirderRatingTable r={r} />), ...(comparison ? { comparison } : {}) };
 }
 
 export const approachSlabFigures = (i: ApproachSlabInputs) => ({ section: figure(<ApproachSlabSketch inputs={i} result={designApproachSlab(i)} />) });

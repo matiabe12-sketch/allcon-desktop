@@ -48,6 +48,7 @@ import { columnLinkFrom } from "@/lib/design/piers/column-link";
 import { zone1CalcLines } from "@/lib/design/seismic/zone1-calc";
 import { cbcCalcLines } from "@/lib/design/culverts/cbc-calc";
 import { approachSlabFigures, foundationFigures, scourFigures, bearingFigures, capDetailFigures, takeoffFigures, cbcFigures, cipFigures, uStairFigures, columnFigures, deckFigures, dtFigures, girderFigures, haunchFigures, mseFigures, signFigures, steelGirderFigures, stmFigures, stripSealFigures, wingwallFigures } from "@/lib/design/figures";
+import { sketchSectionPicture } from "@/lib/design/rating/sketch-section";
 import { girderSide, type GirderSide } from "@/lib/design/stm/cap-loads";
 import { nodeLpSolver } from "@/lib/design/stm/lp-node";
 import { designStm, stmInputs, type StmInputs } from "@/lib/design/stm/strut-tie";
@@ -277,6 +278,8 @@ export async function createCalcFromDesign(designId: string, variant?: "asd" | "
   const quantities = variant === "quantities";
   if (quantities && design.kind !== "stm-d-region" && !TAKEOFF_KINDS.includes(design.kind)) throw new Error("Quantity sheets for this design type are coming");
   // Any other tool's quantity sheet: its take-off.
+  // The typical section cut from the inspection sketch, when the rater has marked it (else ALLCON draws one).
+  const dtSketch = design.kind === "dt-load-rating" ? await sketchSectionPicture(dtRatingInputs(design.inputs)).catch(() => null) : null;
   const takeoffLines =
     quantities && design.kind !== "stm-d-region"
       ? (() => {
@@ -307,7 +310,7 @@ export async function createCalcFromDesign(designId: string, variant?: "asd" | "
   const foundationLines = (FOUNDATION_KINDS as readonly string[]).includes(design.kind) ? foundationCalcLines(design.kind as FoundationKind, foundationInputs(design.kind, design.inputs), design.name, figures(() => foundationFigures(design.kind as FoundationKind, foundationInputs(design.kind, design.inputs)!))) : null;
   const lines = takeoffLines ?? stmLines ?? asdLines ?? foundationLines ??
     (design.kind === "dt-load-rating"
-      ? dtRatingCalcLines(dtRatingInputs(design.inputs), design.name, figures(() => dtFigures(dtRatingInputs(design.inputs))))
+      ? dtRatingCalcLines(dtRatingInputs(design.inputs), design.name, figures(() => dtFigures(dtRatingInputs(design.inputs), dtSketch)))
       : design.kind === "lrfd-girder-check"
       ? girderCalcLines(girderInputs(design.inputs), design.name, figures(() => girderFigures(girderInputs(design.inputs))))
       : design.kind === "steel-girder-check"

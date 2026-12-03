@@ -103,15 +103,24 @@ export function RatingSummaryTable({ r, title }: { r: DtRating; title: string })
           <text x={140} y={y + 10} textAnchor="end" fontSize="9.5" fill={LINE}>
             {+v.tons.toFixed(2)}
           </text>
-          <text x={192} y={y + 10} textAnchor="end" fontSize="9.5" fill={v.cls === "design" && v.govInv.inv.inv < 1 ? BAD : LINE}>
-            {f3(v.govInv.inv.inv)}
-          </text>
-          <text x={232} y={y + 10} textAnchor="end" fontSize="9.5" fill={LINE}>
-            {postTons(v.invTons).toFixed(1)}
-          </text>
-          <text x={242} y={y + 10} fontSize="8.5" fill={MUTED}>
-            {where(v.govInv.g, v.govInv.inv.check, v.govInv.inv.x)}
-          </text>
+          {v.cls === "design" ? (
+            <>
+              <text x={192} y={y + 10} textAnchor="end" fontSize="9.5" fill={v.govInv.inv.inv < 1 ? BAD : LINE}>
+                {f3(v.govInv.inv.inv)}
+              </text>
+              <text x={232} y={y + 10} textAnchor="end" fontSize="9.5" fill={LINE}>
+                {postTons(v.invTons).toFixed(1)}
+              </text>
+              <text x={242} y={y + 10} fontSize="8.5" fill={MUTED}>
+                {where(v.govInv.g, v.govInv.inv.check, v.govInv.inv.x)}
+              </text>
+            </>
+          ) : (
+            // Legal, permit and emergency vehicles are rated at the operating level only.
+            <text x={192} y={y + 10} textAnchor="end" fontSize="9.5" fill={MUTED}>
+              —
+            </text>
+          )}
           <text x={408} y={y + 10} textAnchor="end" fontSize="9.5" fontWeight="600" fill={v.govOpr.opr.opr < 1 ? BAD : LINE}>
             {f3(v.govOpr.opr.opr)}
           </text>
@@ -137,6 +146,14 @@ export function RatingSummaryTable({ r, title }: { r: DtRating; title: string })
     body.push(
       <text key="sidewalk-note" x={14} y={y} fontSize="8.5" fill={MUTED}>
         † Trucks on the sidewalk, without pedestrians (BRM 1.4(T)).
+      </text>,
+    );
+  }
+  if (r.ratings.some((v) => v.cls !== "design")) {
+    y += 12;
+    body.push(
+      <text key="operating-note" x={14} y={y} fontSize="8.5" fill={MUTED}>
+        Legal, permit and emergency vehicles are rated at the operating level; posting follows their operating ratings (BRM 1.15.1).
       </text>,
     );
   }

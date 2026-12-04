@@ -886,9 +886,12 @@ export function dtRatingCalcLines(i: DtInputs, title: string, figures?: { sectio
     if (i.loads.asphalt > 0 && !i.options.solveWithOverlay) why.push(`the ${num(i.loads.asphalt)} in asphalt, placed after the original design`);
     if (r.condition.active) why.push("the condition as inspected");
     const list = why.length > 1 ? `${why.slice(0, -1).join(", ")} and ${why[why.length - 1]}` : why[0];
+    // The original design's own result, the lowest over every girder and point the solve checks.
+    const tensionMet = i.options.solveForService && s.serviceMet ? ", and the bottom tension stays within 6√f′c" : "";
+    const walk = isSidewalkTruckCase(hsv.govInv.g) ? " Trucks on the sidewalk weren't a case of the original design; they are rated with its strands." : "";
     if (why.length)
       text(
-        `HS-20 inventory:- The strands are those of the original design, which meets its own limits (section 7). The rating takes ${list}. ${why.length > 1 ? "Together these bring" : "This brings"} the HS-20 inventory rating to ${num(hsv.govInv.inv.inv, 3)}: ${checkName(hsv.govInv.inv.check)} on ${hsv.govInv.g} at ${num(hsv.govInv.inv.x, 2)} ft. The inventory rating is reported as it is; posting follows the legal loads at the operating level (BRM 1.15.1).`,
+        `HS-20 inventory:- The strands are those of the original design (BRM 1.7.2(A)), which meets its own limits on every girder at every point (section 7): under its own loads HS-20 rates ${num(s.govRF, 3)} for strength on ${s.gov}${tensionMet}.${walk} The rating takes ${list}. ${why.length > 1 ? "Together these bring" : "This brings"} the HS-20 inventory rating to ${num(hsv.govInv.inv.inv, 3)}: ${checkName(hsv.govInv.inv.check)} on ${hsv.govInv.g} at ${num(hsv.govInv.inv.x, 2)} ft. The inventory rating is reported as it is; posting follows the legal loads at the operating level (BRM 1.15.1).`,
         "note",
       );
   }

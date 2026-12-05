@@ -537,7 +537,9 @@ function buildGirders(i: DtInputs) {
     const S = (spacingAt(k - 1) + spacingAt(k)) / 2 / 12;
     if (sdIn) {
       if (dfInt.outOfRange) return { single: leverInterior(k, false), multi: leverInterior(k, NL > 1), S, leverSingle: true, leverMulti: true };
-      return { single: Math.min(1, S / dfInt.single.D), multi: Math.min(1, S / dfInt.multi.D), S, leverSingle: false, leverMulti: false };
+      // S/D: S is the width of the precast member (SSHB 3.23.4.3), the unit's own flange.
+      const W = geo[k].bf / 12;
+      return { single: Math.min(1, W / dfInt.single.D), multi: Math.min(1, W / dfInt.multi.D), S: W, leverSingle: false, leverMulti: false };
     }
     const leverMulti = S > 14;
     const leverSingle = S > 10;
@@ -550,8 +552,8 @@ function buildGirders(i: DtInputs) {
   const eraRule = sdIn ? multiBeamEra(i.bridge.yearBuilt) : null;
   const eraAt = (k: number) => {
     if (!eraRule || eraRule === "current") return null;
-    // An edge unit (on the multi-beam rule, as the interiors): the spacing to the next unit.
-    const S = k === 0 || k === nU - 1 ? spacingAt(k === 0 ? 0 : k - 1) / 12 : dfInterior(k).S;
+    // Each unit by its own width, the edge units' trimmed flange included (as S/D today).
+    const S = geo[k].bf / 12;
     if (eraRule === "slab") {
       const E = Math.min(7, 4 + 0.06 * L); // ft, the width one wheel spreads over
       return { rule: eraRule, S, E, DF: S / E };
@@ -581,11 +583,12 @@ function buildGirders(i: DtInputs) {
   /**
    * Exterior units. A multi-beam deck (S/D within its range) gives every unit the one fraction S/D
    * (SSHB 3.23.4.3 has no separate rule for the edge units), as CDOT's B-17-DL model does, with S the
-   * spacing to the next unit. Otherwise the lever rule, the wheel 2 ft from the rail or curb face.
+   * width of the precast member: a trimmed edge unit's own width, as BrR computes it. Otherwise the
+   * lever rule, the wheel 2 ft from the rail or curb face.
    */
   const extSD = sdIn && !dfInt.outOfRange;
   const dfExterior = (k: number, faceIn: number) => {
-    const S = spacingAt(k === 0 ? 0 : k - 1) / 12;
+    const S = geo[k].bf / 12;
     if (extSD) return { multi: Math.min(1, S / dfInt.multi.D), single: Math.min(1, S / dfInt.single.D), sd: true };
     return { multi: lever(NL > 1, faceIn, k).DF, single: lever(false, faceIn, k).DF, sd: false };
   };
@@ -665,7 +668,7 @@ function buildGirders(i: DtInputs) {
       sec,
       csec: compositeSec(sec),
       bf: geo[k].bf,
-      S: ext ? spacingAt(k === 0 ? 0 : k - 1) / 12 : dfI!.S,
+      S: ext ? (extSD ? geo[k].bf / 12 : spacingAt(k === 0 ? 0 : k - 1) / 12) : dfI!.S,
       dlSolve: unitDL(gi, i.options.solveWithOverlay, ld.designPcf),
       dlNow: unitDL(gi, true),
       dfMulti: alone ? isolated(k, NL > 1, curbFace) : multiD,

@@ -554,9 +554,9 @@ describe("strand stress by strain compatibility, where fse < 0.5 f′s (SSHB 9.1
 });
 
 it("flags a design tension the stems can't meet, keeping the strands strength and minimum steel need", () => {
-  // The 17 in default units over 33 ft: the girders fall short in tension before the strands fill the
+  // The 17 in default units over 35 ft: the girders fall short in tension before the strands fill the
   // stems' lower half.
-  const r = rateDoubleTee({ ...DT_DEFAULTS, span: 33, structureLength: 34, loads: { ...DT_DEFAULTS.loads, asphalt: 0 } });
+  const r = rateDoubleTee({ ...DT_DEFAULTS, span: 35, structureLength: 36, loads: { ...DT_DEFAULTS.loads, asphalt: 0 } });
   expect(r.solve.serviceMet).toBe(false);
 });
 
@@ -599,6 +599,12 @@ describe("a trimmed exterior flange with its own width", () => {
     near(r.secInt.A - r.secExt.A, 7.5 * 5, 1e-9, "area");
     const g = r.geo.units;
     near(g[g.length - 1].x + g[g.length - 1].edge + g[0].edge, 29.75 * 12, 1e-9, "out to out");
+  });
+  it("takes S/D with S its own width, the width of the precast member (SSHB 3.23.4.3), as BrR", () => {
+    const [g1, g2] = r.girders;
+    near(g1.S, 54.5 / 12, 1e-12, "S edge");
+    near(g2.S, 62 / 12, 1e-12, "S interior");
+    near(g1.dfMulti / g2.dfMulti, 54.5 / 62, 1e-12, "DF ratio");
   });
   it("defaults to flush with the stem", () => {
     const flush = rateDoubleTee({ ...DT_DEFAULTS, span: 29.5, structureLength: 30, units: { ...units, extOverhang: 0 } });

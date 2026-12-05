@@ -588,7 +588,7 @@ export function dtRatingCalcLines(i: DtInputs, title: string, figures?: { sectio
   } else if (r.df.int.method === "sd" && (!g.ext || (r.df.ext.method === "sd" && !g.caseName.startsWith("trucks on")))) {
     if (!deck) text("Without a composite deck the units sit side by side with their flanges as the deck, joined at the shear keys: a multi-beam deck, distributed by S/D (SSHB 3.23.4.3). K measures the units' stiffness in bending against twisting.", "note");
     const sec = r.secInt;
-    m(`S\\coloneq ${num(g.S, 10)}\\mathrm{ft}`, g.ext ? "Spacing to the next unit" : "Width of the unit (center to center)");
+    m(`S\\coloneq ${num(g.S, 10)}\\mathrm{ft}`, g.ext && Math.abs(g.bf - r.geo.units[r.geo.iTyp].bf) > 0.01 ? "Width of the precast member (SSHB 3.23.4.3): the edge unit's own width, its trimmed flange included" : "Width of the precast member (SSHB 3.23.4.3)");
     m(`N_L\\coloneq ${r.geo.NL}`, `Design lanes on the ${num(roadwayWidth(i), 2)} ft roadway between the curbs (SSHB 3.6.2, 3.6.3: 12 ft lanes, two from 20 to 24 ft)`);
     m(`W\\coloneq ${num(r.geo.roadW, 10)}\\mathrm{ft}`, "Overall width of the bridge");
     m(`K\\coloneq\\sqrt{\\frac{1.2\\cdot ${num(sec.I, 8)}\\mathrm{in}^{4}}{${num(sec.J, 8)}\\mathrm{in}^{4}}}=`, "K = √((1 + μ) I/J), μ = 0.2. J, the St. Venant torsion constant, is solved on the unit's shape (flange, tapered stems and their junctions) by finite elements, since it has no exact formula for a double tee");

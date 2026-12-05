@@ -44,6 +44,8 @@ export function brrInputSheet(i: DtInputs, r: DtRating): BrrGroup[] {
   const hsGov = r.ratings.find((x) => x.cls === "design")!;
   const legal = r.ratings.filter((x) => x.cls === "legal");
   const rf = i.roadway.railFaceOffset;
+  // A trimmed edge unit, modeled symmetric in BrR, sits this far (in) inside its stems' centerline.
+  const trimShift = !u.layout && u.exteriorTrimmed && u.count > 2 ? (G.intOverhang - G.extOverhangOut) / 2 : 0;
   const travel = G.roadW - (2 * rf) / 12;
 
   return [
@@ -75,11 +77,12 @@ export function brrInputSheet(i: DtInputs, r: DtRating): BrrGroup[] {
         ["Fillet, horizontal / vertical", u.fillet ? `${f(u.fillet)} / ${f(u.fillet)} in` : "0 / 0 in", u.fillet ? "Under the flange, each side of each web" : "No fillets"],
         ...shapes.flatMap((sh, j): BrrRow[] => {
           const trimmed = !u.layout && u.exteriorTrimmed && (sh.girders.includes("G1") || sh.girders.includes(`G${u.count}`));
-          const left = trimmed ? G.extOverhangOut : (sh.bf - sh.ss) / 2;
-          const right = u.layout ? (sh.bf - sh.ss) / 2 : G.intOverhang;
+          // BrR's tee has one flange width for both sides: a trimmed unit takes the average, the same
+          // area and I, and the typical section centres it on its own width (below) so the flanges meet.
+          const tip = trimmed ? (G.extOverhangOut + G.intOverhang) / 2 : (sh.bf - sh.ss) / 2;
           return [
             [`Shape ${j + 1} name`, `${f(sh.bf, 2)}"W x ${f(u.depth)}"D DT`, `Used by ${sh.girders.join(", ")}; the deck is not part of the shape`],
-            [`Shape ${j + 1}: distance between webs / left, right flange`, `${f(sh.ss, 2)} / ${f(left, 2)}, ${f(right, 2)} in`, trimmed ? `Outside flange trimmed; flip for G${u.count}` : "Flange beyond the web centerline"],
+            [`Shape ${j + 1}: distance between webs / flange tip to web centerline`, `${f(sh.ss, 2)} / ${f(tip, 2)} in`, trimmed ? `Outside flange ${f(G.extOverhangOut, 2)} in, inside ${f(G.intOverhang, 2)} in: BrR takes one value for both sides, so enter the average (same area and I)` : "Flange beyond the web centerline, both sides"],
           ];
         }),
         ["Check BrR's properties (interior / exterior)", `A = ${f(r.secInt.A, 1)} / ${f(r.secExt.A, 1)} in²; I = ${f(r.secInt.I, 0)} / ${f(r.secExt.I, 0)} in⁴; yb = ${f(r.secInt.yb, 2)} / ${f(r.secExt.yb, 2)} in`, "Precast section"],
@@ -111,7 +114,9 @@ export function brrInputSheet(i: DtInputs, r: DtRating): BrrGroup[] {
         ["Number of spans / span length", `1 / ${f(i.span)} ft`, `${ftin(i.span)} bearing to bearing${i.numSpans > 1 ? `; one span modeled (${i.numSpans} identical simple spans)` : ""}`],
         ["Number of girders", String(u.count), "One girder line per unit"],
         ["DL1 / DL2 distribution", deck ? "Tributary area / uniformly to all girders" : "Tributary area", deck ? "DC1: girder and deck; DC2: rail, sidewalks, asphalt, utilities" : "Every dead load on the girder it sits on"],
-        ["Girder spacing", u.layout ? G.spacings.map((x, k) => `bay ${k + 1}: ${f(x / 12, 4)} ft`).join("; ") : `${f(G.S_ft, 4)} ft (all bays)`, "Unit centerline to unit centerline"],
+        trimShift > 1e-9
+          ? ["Girder spacing", `bays 1 and ${u.count - 1}: ${f((G.S_in - trimShift) / 12, 4)} ft; the others ${f(G.S_ft, 4)} ft; overhang ${f(G.bfExt / 2 / 12, 4)} ft each side`, `The edge units are centred on their own width (${f(G.bfExt, 2)} in), ${f(trimShift, 2)} in inside their stems' centerline, so the flanges meet and none passes the deck edge: BrR then computes the multi-beam S/D`]
+          : ["Girder spacing", u.layout ? G.spacings.map((x, k) => `bay ${k + 1}: ${f(x / 12, 4)} ft`).join("; ") : `${f(G.S_ft, 4)} ft (all bays)`, "Unit centerline to unit centerline"],
         ["Skew", `${f(i.skew)}°`, ""],
         ...(r.solve.losses ? ([["Average humidity", `${f(i.options.humidity)}%`, "For the shrinkage loss (SSHB Figure 9.16.2.1.1)"]] as BrrRow[]) : []),
         ["LFD distribution factors", "Compute from typical section", "As CDOT's B-17-DL model; check them against section 7 below"],

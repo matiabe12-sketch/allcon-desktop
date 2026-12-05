@@ -35,6 +35,8 @@ export type DtInputs = {
     stemBot: number; // in
     fillet?: number; // in, legs of the triangular fillet (chamfer) under the flange each side of each stem; 0 for none
     exteriorTrimmed: boolean; // exterior flanges trimmed flush with the outer stem
+    /** in, the outer stem's centerline to the trimmed flange's edge; 0 or missing for half the stem's top width (flush). */
+    extOverhang?: number;
     layout: DtUnitLayout[] | null; // per unit, when they differ
     jointGap: number; // in, between units with a layout
   };
@@ -242,6 +244,10 @@ export type DtSection = ReturnType<typeof section>;
  * fillets, as BrR's PS tee shape: each stem tapers from its bottom width to its top width at the
  * fillets' bottom, then runs straight at the top width through the fillets' depth to the flange.
  */
+/** The trimmed exterior flange beyond the outer stem's centerline (in): as entered, or flush with the stem. */
+export const trimmedOverhang = (u: DtInputs["units"]) => (u.extOverhang && u.extOverhang > 0 ? u.extOverhang : u.stemTop / 2);
+/** A trimmed exterior flange flush with the stem: no fillet on its outer side. */
+const flushTrim = (u: DtInputs["units"]) => u.exteriorTrimmed && !u.layout && trimmedOverhang(u) <= u.stemTop / 2 + 1e-9;
 function section(u: DtInputs["units"], bf: number, fillets = 4) {
   const hs = u.depth - u.flangeThk;
   const f = Math.max(0, Math.min(u.fillet || 0, hs));
@@ -390,7 +396,7 @@ function buildGirders(i: DtInputs) {
   if (!(u.depth > u.flangeThk && u.flangeThk > 0)) throw new DesignError("The depth must be more than the flange thickness.");
   if (!(u.stemTop > 0 && u.stemBot > 0)) throw new DesignError("The stems need widths.");
   const deck = i.deck.present ? i.deck : null;
-  const extOverhangOut = u.exteriorTrimmed ? u.stemTop / 2 : (u.flangeWidth - u.stemSpacing) / 2;
+  const extOverhangOut = u.exteriorTrimmed ? trimmedOverhang(u) : (u.flangeWidth - u.stemSpacing) / 2;
   const intOverhang = (u.flangeWidth - u.stemSpacing) / 2;
   const bfExt = intOverhang + u.stemSpacing + extOverhangOut;
   const geo: { bf: number; ss: number; edge: number; x: number }[] = [];
@@ -412,7 +418,7 @@ function buildGirders(i: DtInputs) {
   const S_in = u.layout ? (spacingAt(iTyp - 1 < 0 ? 0 : iTyp - 1) + spacingAt(iTyp)) / 2 : u.spacing;
   const S_ft = S_in / 12;
   const secInt = section(u, geo[iTyp].bf);
-  const secExt = section(u, geo[0].bf, u.exteriorTrimmed && !u.layout ? 3 : 4);
+  const secExt = section(u, geo[0].bf, flushTrim(u) ? 3 : 4);
   const impact = Math.min(0.3, 50 / (L + 125)); // SSHB 3.8.2.1
 
   // Composite section: the deck transformed to the girder's concrete.
@@ -592,7 +598,7 @@ function buildGirders(i: DtInputs) {
   const unitDL = (gi: number, withOverlay: boolean, pcf = ld.concPcf) => {
     const k = gi - 1;
     const ext = gi === 1 || gi === nU;
-    const sec = section(u, geo[k].bf, ext && u.exteriorTrimmed && !u.layout ? 3 : 4);
+    const sec = section(u, geo[k].bf, ext && flushTrim(u) ? 3 : 4);
     const self = (sec.A / 144) * (pcf / 1000);
     const diaph = ld.diaphragmKip;
     if (!deck) {
@@ -647,7 +653,7 @@ function buildGirders(i: DtInputs) {
   for (let gi = 1; gi <= nU; gi++) {
     const k = gi - 1;
     const ext = gi === 1 || gi === nU;
-    const sec = section(u, geo[k].bf, ext && u.exteriorTrimmed && !u.layout ? 3 : 4);
+    const sec = section(u, geo[k].bf, ext && flushTrim(u) ? 3 : 4);
     const dfI = ext ? null : dfInterior(k);
     const extDF = ext ? dfExterior(k, curbFace) : null;
     const multiD = ov ? (ext ? ov.extMulti : ov.intMulti) : ext ? extDF!.multi : dfI!.multi;
@@ -1411,6 +1417,7 @@ export function dtInputsFromBridgeFile(b: Record<string, any>): DtInputs {
       stemBot: u.stem_bot_in,
       fillet: u.fillet_in ?? 0,
       exteriorTrimmed: !!u.exterior_trimmed_flush,
+      extOverhang: u.exterior_overhang_in ?? 0,
       layout: Array.isArray(u.layout) ? u.layout.map((x: Record<string, number>) => ({ flangeWidth: x.flange_width_in, stemSpacing: x.stem_spacing_in })) : null,
       jointGap: u.joint_gap_in ?? 0,
     },

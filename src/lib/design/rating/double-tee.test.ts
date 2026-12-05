@@ -589,6 +589,23 @@ describe("fillets under the flange", () => {
   });
 });
 
+describe("a trimmed exterior flange with its own width", () => {
+  // CENT 19-2.5's section (2026): units 5'-2" at 5'-2", the exterior ones 4'-6½" with their outer
+  // flange 5.5 in past the outer stem's centerline: 2 × 54.5 + 4 × 62 = 29'-9" out to out.
+  const units = { ...DT_DEFAULTS.units, count: 6, spacing: 62, flangeWidth: 62, depth: 17, flangeThk: 5, stemSpacing: 36, stemTop: 8, stemBot: 6, exteriorTrimmed: true, extOverhang: 5.5 };
+  const r = rateDoubleTee({ ...DT_DEFAULTS, span: 29.5, structureLength: 30, units, roadway: { railToRail: 29.75, railFaceOffset: 0, curbToCurb: 0, curbFaceOffset: 0 } });
+  it("is 54.5 in wide, 7.5 in² more than flush", () => {
+    near(r.geo.bfExt, 54.5, 1e-12, "width");
+    near(r.secInt.A - r.secExt.A, 7.5 * 5, 1e-9, "area");
+    const g = r.geo.units;
+    near(g[g.length - 1].x + g[g.length - 1].edge + g[0].edge, 29.75 * 12, 1e-9, "out to out");
+  });
+  it("defaults to flush with the stem", () => {
+    const flush = rateDoubleTee({ ...DT_DEFAULTS, span: 29.5, structureLength: 30, units: { ...units, extOverhang: 0 } });
+    near(flush.geo.bfExt, 53, 1e-12, "flush");
+  });
+});
+
 describe("strand centroid", () => {
   it("fills each stem's rows from the bottom, a top row part full", () => {
     const m = { ...DT_DEFAULTS.materials, aps: 0.144, strandsPerRowPerStem: 2, firstRow: 2, rowSpacing: 2 };

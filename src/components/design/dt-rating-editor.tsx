@@ -233,6 +233,9 @@ export function DtRatingEditor({ design, projects }: { design: { id: string; nam
                   <SrcField i={i} path="units.flangeWidth" label="Flange width" unit="in" onSet={setP} onConfirm={confirmP} />
                   <SrcField i={i} path="units.stemSpacing" label="Stem spacing (CL to CL)" unit="in" onSet={setP} onConfirm={confirmP} />
                   <Toggle label="Exterior flanges trimmed at the outer stem" value={i.units.exteriorTrimmed} onChange={(v) => units({ exteriorTrimmed: v })} />
+                  {i.units.exteriorTrimmed && (
+                    <Field label="Outside flange, outer stem CL to edge" unit="in" value={i.units.extOverhang || i.units.stemTop / 2} onChange={(v) => units({ extOverhang: v })} step={0.25} />
+                  )}
                 </>
               )}
               <SrcField i={i} path="units.depth" label="Depth (precast)" unit="in" onSet={setP} onConfirm={confirmP} hint="Stem plus the precast flange" />

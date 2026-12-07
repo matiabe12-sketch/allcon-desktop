@@ -1,7 +1,7 @@
 import type { Line } from "@/lib/calcs/library/templates";
 import { cell, COLOR_NOTE, INPUT_COLOR, isInput, num } from "../calc-style";
 import type { Figure } from "../figures";
-import { CHECK_LABEL, codeTension, Ec, ratingAsphalt, strandCG, interiorMethod, isSidewalkTruckCase, legalLanes, needsPosting, postTons, rateDoubleTee, roadwayWidth, strainCompat, tensionIgnored, unitDamaged, type DtInputs } from "./double-tee";
+import { CHECK_LABEL, codeTension, Ec, evenStrands, ratingAsphalt, strandCG, interiorMethod, isSidewalkTruckCase, legalLanes, needsPosting, postTons, rateDoubleTee, roadwayWidth, strainCompat, tensionIgnored, unitDamaged, type DtInputs } from "./double-tee";
 import { checkStandard, DT_STANDARD_FC, DT_STANDARD_NAME, DT_STANDARD_SLAB } from "./dt-standard";
 
 const ftInText = (inches: number) => {
@@ -441,7 +441,7 @@ export function dtRatingCalcLines(i: DtInputs, title: string, figures?: { sectio
   if (back)
     m(
       `N_s\\coloneq ${num(s.nStrands, 9)}`,
-      `Strands per unit, back-calculated in section 7${i.options.roundStrands ? ` and rounded up to a whole strand (${num(s.nExact, 3)} exactly); the jacking force is rounded down to the nearest kip` : ", unrounded"}${s.crackGoverns ? ". The cracking moment governs (BRM 1.7.2)" : ""}`,
+      `Strands per unit, back-calculated in section 7${i.options.roundStrands ? ` and rounded up to ${evenStrands(i) ? "an even count, the same strands in each stem" : "a whole strand"} (${num(s.nExact, 3)} exactly); the jacking force is rounded down to the nearest kip` : ", unrounded"}${s.crackGoverns ? ". The cracking moment governs (BRM 1.7.2)" : ""}`,
     );
   else m(`N_s\\coloneq ${num(s.nStrands, 9)}`, i.prestress.harp ? "Strands per unit, from the standard plans (Dwg. B-3)" : "Strands per unit");
   m("A_{ps}\\coloneq N_s\\cdot a_{ps}=", "Prestressing steel", "in^2");
@@ -732,9 +732,9 @@ export function dtRatingCalcLines(i: DtInputs, title: string, figures?: { sectio
           : `the design's service tension, 6√f′c at the bottom (SSHB 9.15.2.2), can't be met before the strands fill the lower half of the stems; the strands are those the other conditions need, and the tension rating in section 9 shows the shortfall`),
       i.options.minSteel12 && (s.minSteelMet ? "φMn reaches 1.2 M*cr, or 1.33 times the factored moment (SSHB 9.18.2.1, 9.18.2.2; 1973 Art. 1.6.10(B))" : "minimum steel (1.2 M*cr, SSHB 9.18.2.1) can't be met before the stems fill"),
     ].filter(Boolean);
-    // One strand fewer: the same checks at the same point, worked out, to show the count is the fewest.
-    const nF = Math.round(s.nStrands) - 1;
-    const rF = s.nStrands > 1 && i.options.roundStrands ? rateDoubleTee({ ...i, prestress: { ...i.prestress, mode: "known", strands: nF, harp: null } }) : null;
+    // One pair fewer (a strand from each stem): the same checks at the same point, worked out, to show the count is the fewest.
+    const nF = Math.round(s.nStrands) - (evenStrands(i) ? 2 : 1);
+    const rF = nF >= 1 && i.options.roundStrands ? rateDoubleTee({ ...i, prestress: { ...i.prestress, mode: "known", strands: nF, harp: null } }) : null;
     const fewer = rF ? rF.solve.govRF : null;
     const fewerBlock = (() => {
       if (!rF || sidewalkCase || asInspected) return null;
@@ -765,8 +765,8 @@ export function dtRatingCalcLines(i: DtInputs, title: string, figures?: { sectio
     })();
     const fewerWorked = () => {
       if (!fewerBlock) return;
-      text(`One strand fewer:- The same checks with ${nF} strands, at the same point. They are expected to fail (NG): that is what makes ${num(s.nStrands, 9)} the fewest.`, "note");
-      m("N_f\\coloneq N_s-1=", "One strand fewer");
+      text(`${evenStrands(i) ? "One pair fewer (a strand from each stem)" : "One strand fewer"}:- The same checks with ${nF} strands, at the same point. They are expected to fail (NG): that is what makes ${num(s.nStrands, 9)} the fewest.`, "note");
+      m(`N_f\\coloneq N_s-${evenStrands(i) ? 2 : 1}=`, evenStrands(i) ? "One strand fewer in each stem" : "One strand fewer");
       m("A_{ps,f}\\coloneq N_f\\cdot a_{ps}=", "Prestressing steel", "in^2");
       cgRows("y_{ps,f}", nF, "Strand centroid, the same grid as above");
       given(`f_{se,f}\\coloneq ${num(fewerBlock.fseF, 8)}\\mathrm{ksi}`, `Effective prestress, the losses of section 1 worked out with ${nF} strands`);
@@ -784,7 +784,7 @@ export function dtRatingCalcLines(i: DtInputs, title: string, figures?: { sectio
       }
     };
     text(
-      `Result:- The strands are the fewest that meet every condition of the original design: strength, the cracking moment${parts.length ? `, and ${parts.join("; and ")}` : ""}. Here ${what} sets them: it needs ${num(s.nExact, 3)} strands, ${i.options.roundStrands ? `rounded up to ${num(s.nStrands, 9)}` : "unrounded"}. With them the lowest strength rating under the design's loads is ${num(s.govRF, 3)} (${s.gov})${fewer !== null ? `; with ${nF} strands it would be ${num(fewer, 3)}${s.governs === "tension" ? " and the design's tension limit would be exceeded" : ""}${fewerBlock ? " (worked below)" : ""}` : ""}.${
+      `Result:- The strands are the fewest that meet every condition of the original design: strength, the cracking moment${parts.length ? `, and ${parts.join("; and ")}` : ""}. Here ${what} sets them: it needs ${num(s.nExact, 3)} strands, ${i.options.roundStrands ? `rounded up to ${num(s.nStrands, 9)}${evenStrands(i) ? ", an even count: a double tee carries the same strands in each stem, as every unit of the 1982 CDOH Double T Standard does" : ""}` : "unrounded"}. With them the lowest strength rating under the design's loads is ${num(s.govRF, 3)} (${s.gov})${fewer !== null ? `; with ${nF} strands it would be ${num(fewer, 3)}${s.governs === "tension" ? " and the design's tension limit would be exceeded" : ""}${fewerBlock ? " (worked below)" : ""}` : ""}.${
         sidewalkCase ? ` The case worked here, ${gw.name}, is not used to set the prestress: it is rated with it.` : ""
       }${asInspected ? " The strands are set on the intact bridge; the damage then lowers the ratings." : ""}`,
       "note",

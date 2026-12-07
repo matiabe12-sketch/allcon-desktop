@@ -374,7 +374,7 @@ export function DtRatingEditor({ design, projects }: { design: { id: string; nam
                 <SrcField i={i} path="prestress.strands" label="Strands per unit" step={0.001} onSet={setP} onConfirm={confirmP} />
               ) : (
                 <>
-                  <Toggle label="Whole strands (force rounded down to the kip)" value={i.options.roundStrands} onChange={(v) => opt({ roundStrands: v })} />
+                  <Toggle label="Whole strands, the same in each stem (force rounded down to the kip)" value={i.options.roundStrands} onChange={(v) => opt({ roundStrands: v })} />
                   <Toggle label="Asphalt in place while solving (only if original)" value={i.options.solveWithOverlay} onChange={(v) => opt({ solveWithOverlay: v })} />
                   <Choice
                     label="Solve"

@@ -639,3 +639,17 @@ describe("the least asphalt a rating carries (BRM 1.1)", () => {
     near(inv(rateDoubleTee({ ...thick, loads: { ...thick.loads, asphaltMin: 3 } })), inv(rateDoubleTee(thick)), 1e-12, "6 in governs");
   });
 });
+
+describe("back-calculated strands come in pairs, one per stem", () => {
+  const base: DtInputs = { ...DT_DEFAULTS, span: 29, structureLength: 30, loads: { ...DT_DEFAULTS.loads, asphalt: 0 } };
+  it("rounds up to the next even count", () => {
+    const s = rateDoubleTee(base).solve;
+    expect(Math.round(s.nStrands) % 2).toBe(0);
+    expect(s.nStrands).toBeGreaterThanOrEqual(s.nExact - 1e-9);
+    expect(s.nStrands - s.nExact).toBeLessThan(2);
+  });
+  it("rounds to the next whole strand when a design turns the pairs off", () => {
+    const s = rateDoubleTee({ ...base, options: { ...base.options, evenStrands: false } }).solve;
+    expect(s.nStrands - s.nExact).toBeLessThan(1);
+  });
+});

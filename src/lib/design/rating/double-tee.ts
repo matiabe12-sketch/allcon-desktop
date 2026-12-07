@@ -83,6 +83,8 @@ export type DtInputs = {
      */
     lldfInterior: "auto" | "table" | "sd";
     roundStrands: boolean; // whole strands, the jacking force rounded down to the kip
+    /** With roundStrands: false rounds to the next whole strand; otherwise (the default) to the next even count, the same strands in each stem. */
+    evenStrands?: boolean;
     legalLldf: "single" | "multi";
     /**
      * ksi, final tension allowed in the girder; null: the code's 6√f′c (SSHB 9.15.2.2). CDOT's
@@ -276,6 +278,8 @@ function section(u: DtInputs["units"], bf: number, fillets = 4) {
     bw: 2 * tAvg,
   };
 }
+/** Whole strands are rounded to an even count (the same in each stem) unless a design turns it off. */
+export const evenStrands = (i: Pick<DtInputs, "options">) => i.options.evenStrands !== false;
 /** The asphalt the rating carries (in): as inspected, or BRM 1.1's minimum where that is more. */
 export const ratingAsphalt = (ld: Pick<DtInputs["loads"], "asphalt" | "asphaltMin">) => Math.max(ld.asphalt, ld.asphaltMin ?? 0);
 /** Ec, SSHB 8.7.1, 145 pcf. */
@@ -978,8 +982,10 @@ export function rateDoubleTee(i: DtInputs) {
       if (As > before + 1e-12) governs = "min-steel";
     }
     AsExact = As;
-    if (i.options.roundStrands) As = Math.ceil(AsExact / m.aps - 1e-9) * m.aps;
-    solveNote = i.options.roundStrands ? "whole strands; the jacking force rounded down to the kip" : "the exact force";
+    // Whole strands, the same number in each stem: a double tee's count is even (every unit of the 1982 CDOH
+    // Double T Standard is), so the fewest that meet the conditions is the next even count up.
+    if (i.options.roundStrands) As = (evenStrands(i) ? 2 * Math.ceil(AsExact / m.aps / 2 - 1e-9) : Math.ceil(AsExact / m.aps - 1e-9)) * m.aps;
+    solveNote = i.options.roundStrands ? `whole strands${evenStrands(i) ? ", the same in each stem" : ""}; the jacking force rounded down to the kip` : "the exact force";
   }
   const nStrands = As / m.aps;
   const Pj = i.prestress.mode === "back-calculate" && i.options.roundStrands ? Math.floor(fpj * As + 1e-9) : fpj * As; // 1e-9: 15 × 0.144 × 175 is 378, not 377.99…
@@ -1458,6 +1464,7 @@ export function dtInputsFromBridgeFile(b: Record<string, any>): DtInputs {
       solveWithOverlay: typeof o.solve_with_overlay === "boolean" ? o.solve_with_overlay : d.options.solveWithOverlay,
       lldfInterior: o.lldf_interior === "multibeam_S_over_D" ? "sd" : o.lldf_interior === "table_3.23.1" ? "table" : "auto",
       roundStrands: o.round_strands !== false,
+      evenStrands: o.even_strands === true, // the rating scripts round to the next whole strand
       legalLldf: o.legal_lldf === "multi" ? "multi" : "single",
       losses: "lump", // the scripts' files take the lump sum
       // As the scripts rated them: tension for information only, the prestress by strength.

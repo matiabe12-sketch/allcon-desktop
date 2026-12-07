@@ -43,7 +43,9 @@ export type DtInputs = {
   deck: { present: boolean; thk: number; fc: number; pcf: number };
   roadway: { railToRail: number; railFaceOffset: number; curbToCurb: number; curbFaceOffset: number }; // ft, in, ft, in
   loads: {
-    asphalt: number; // in
+    asphalt: number; // in, as inspected
+    /** in, the least asphalt the rating carries (BRM 1.1: 3 in on bare or asphalt-surfaced decks); 0 or missing for none. Not part of the original design. */
+    asphaltMin?: number;
     asphaltPcf: number;
     concPcf: number; // girder concrete for the rating's dead load, pcf: 163 for reinforced precast concrete (BRM Table 1-1)
     /**
@@ -274,6 +276,8 @@ function section(u: DtInputs["units"], bf: number, fillets = 4) {
     bw: 2 * tAvg,
   };
 }
+/** The asphalt the rating carries (in): as inspected, or BRM 1.1's minimum where that is more. */
+export const ratingAsphalt = (ld: Pick<DtInputs["loads"], "asphalt" | "asphaltMin">) => Math.max(ld.asphalt, ld.asphaltMin ?? 0);
 /** Ec, SSHB 8.7.1, 145 pcf. */
 export const Ec = (fc: number) => 33000 * 0.145 ** 1.5 * Math.sqrt(fc);
 
@@ -598,7 +602,7 @@ function buildGirders(i: DtInputs) {
   // Dead loads per girder (klf, kip). Without a deck, each load on the girder it sits on; with a
   // composite deck, the girder, deck and diaphragms on the girder (DC1) and the rest shared equally.
   // The original design (the back-calculation) takes its era's unit weight, the rating today's.
-  const unitDL = (gi: number, withOverlay: boolean, pcf = ld.concPcf) => {
+  const unitDL = (gi: number, asphaltIn: number, pcf = ld.concPcf) => {
     const k = gi - 1;
     const ext = gi === 1 || gi === nU;
     const sec = section(u, geo[k].bf, ext && flushTrim(u) ? 3 : 4);
@@ -608,7 +612,7 @@ function buildGirders(i: DtInputs) {
       // Without a deck each load sits on its unit: a sidewalk or curb on the exterior unit of its side
       // (side 1 on the first unit, side 2 on the last), the asphalt between the curb (or rail) faces.
       const asphaltW = ext ? geo[k].bf - curbFace : geo[k].bf;
-      const asphalt = withOverlay ? (((asphaltW / 12) * ld.asphalt) / 12) * (ld.asphaltPcf / 1000) : 0;
+      const asphalt = (((asphaltW / 12) * asphaltIn) / 12) * (ld.asphaltPcf / 1000);
       const rail = ext ? ld.railKlf : 0;
       const util = ld.utilities.filter((x) => x.unit === gi).reduce((s, x) => s + x.klf, 0);
       const side = gi === 1 ? sidewalks[0] : gi === nU && nU > 1 ? sidewalks[1] : undefined;
@@ -617,7 +621,7 @@ function buildGirders(i: DtInputs) {
     }
     const deckW = (geo[k].bf / 12) * (deck.thk / 12) * (deck.pcf / 1000);
     const ctc = roadwayWidth(i);
-    const asphaltTot = withOverlay ? ((ctc * ld.asphalt) / 12) * (ld.asphaltPcf / 1000) : 0;
+    const asphaltTot = ((ctc * asphaltIn) / 12) * (ld.asphaltPcf / 1000);
     const swTot = sidewalks.reduce((a, s) => a + ((s.width * s.thk) / 12) * (deck.pcf / 1000), 0);
     const utilTot = ld.utilities.reduce((s, x) => s + x.klf, 0);
     const asphalt = asphaltTot / nU;
@@ -638,6 +642,8 @@ function buildGirders(i: DtInputs) {
     S: number;
     dlSolve: ReturnType<typeof unitDL>;
     dlNow: ReturnType<typeof unitDL>;
+    /** The loads actually on the bridge (the inspected asphalt, without BRM 1.1's allowance): for the prestress losses. */
+    dlInPlace: ReturnType<typeof unitDL>;
     /** As inspected: the rating's distribution factors (each unit alone where the joints have failed). */
     dfMulti: number;
     dfSingle: number;
@@ -669,8 +675,10 @@ function buildGirders(i: DtInputs) {
       csec: compositeSec(sec),
       bf: geo[k].bf,
       S: ext ? (extSD ? geo[k].bf / 12 : spacingAt(k === 0 ? 0 : k - 1) / 12) : dfI!.S,
-      dlSolve: unitDL(gi, i.options.solveWithOverlay, ld.designPcf),
-      dlNow: unitDL(gi, true),
+      // The design carries the inspected asphalt only if it is original; the rating, that or BRM 1.1's minimum.
+      dlSolve: unitDL(gi, i.options.solveWithOverlay ? ld.asphalt : 0, ld.designPcf),
+      dlNow: unitDL(gi, ratingAsphalt(ld)),
+      dlInPlace: unitDL(gi, ld.asphalt),
       dfMulti: alone ? isolated(k, NL > 1, curbFace) : multiD,
       dfSingle: alone ? isolated(k, false, curbFace) : singleD,
       dfMultiDesign: multiD,
@@ -1273,11 +1281,12 @@ export function multiBeamEra(year: number): "slab" | "1977" | "current" {
  * Also the 1973 estimate (Art. 1.6.7(B)) for comparison: SH by humidity band, ES = 7 fcr, CRc =
  * 16 fcd (fcd with the prestress after losses and all dead load), CRs = 20 − 0.125 (SH + ES + CRc).
  */
-export function itemizedLosses(i: DtInputs, g: Pick<Girder, "sec" | "csec" | "dlNow">, As: number, cg: number, fpj: number, L: number, deck: DtInputs["deck"] | null) {
+export function itemizedLosses(i: DtInputs, g: Pick<Girder, "sec" | "csec" | "dlInPlace">, As: number, cg: number, fpj: number, L: number, deck: DtInputs["deck"] | null) {
   const m = i.materials;
   const s = g.sec;
   const e = s.yb - cg;
-  const dl = g.dlNow;
+  // The losses belong to the bridge as it stands: an asphalt allowance that isn't there (BRM 1.1) doesn't change them.
+  const dl = g.dlInPlace;
   const RH = i.options.humidity;
   const fi = fpj * (m.lowRelaxation ? 0.69 / 0.75 : 0.63 / 0.7);
   const Pi = fi * As;
@@ -1428,6 +1437,7 @@ export function dtInputsFromBridgeFile(b: Record<string, any>): DtInputs {
     roadway: { railToRail: rw.rail_to_rail_ft, railFaceOffset: rw.rail_face_offset_in, curbToCurb: rw.curb_to_curb_ft ?? 0, curbFaceOffset: rw.curb_face_offset_in ?? 0 },
     loads: {
       asphalt: ld.asphalt_in ?? 0,
+      asphaltMin: ld.asphalt_min_in ?? 0,
       asphaltPcf: ld.asphalt_pcf ?? 146.667,
       concPcf: ld.conc_pcf_dl ?? 163, // BRM Table 1-1, reinforced precast concrete, unless the file gives its own
       // The scripts' files rated with one density for both; a file without one takes the defaults.

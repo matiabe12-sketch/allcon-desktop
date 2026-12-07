@@ -620,3 +620,22 @@ describe("strand centroid", () => {
     near(strandCG(12 * 0.144, m), 4, 1e-12, "12 strands, three full rows");
   });
 });
+
+describe("the least asphalt a rating carries (BRM 1.1)", () => {
+  const bare: DtInputs = { ...DT_DEFAULTS, span: 29, structureLength: 30, loads: { ...DT_DEFAULTS.loads, asphalt: 0 }, options: { ...DT_DEFAULTS.options, solveWithOverlay: true } };
+  const r0 = rateDoubleTee(bare);
+  const r3 = rateDoubleTee({ ...bare, loads: { ...bare.loads, asphaltMin: 3 } });
+  it("goes on the rating's dead load, not the original design's", () => {
+    const g0 = r0.girders[1], g3 = r3.girders[1];
+    near(g3.dlNow.asphalt, (((g3.bf / 12) * 3) / 12) * 0.146667, 1e-9, "3 in on the unit");
+    expect(g3.dlSolve.asphalt).toBe(0);
+    expect(g0.dlNow.asphalt).toBe(0);
+    near(r3.solve.nStrands, r0.solve.nStrands, 1e-12, "the same strands");
+  });
+  it("lowers the ratings, and leaves a thicker inspected overlay as it is", () => {
+    const inv = (r: typeof r0) => r.ratings.find((v) => v.cls === "design")!.govInv.inv.inv;
+    expect(inv(r3)).toBeLessThan(inv(r0));
+    const thick = { ...bare, loads: { ...bare.loads, asphalt: 6 } };
+    near(inv(rateDoubleTee({ ...thick, loads: { ...thick.loads, asphaltMin: 3 } })), inv(rateDoubleTee(thick)), 1e-12, "6 in governs");
+  });
+});

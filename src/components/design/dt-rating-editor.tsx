@@ -266,6 +266,7 @@ export function DtRatingEditor({ design, projects }: { design: { id: string; nam
             </Section>
             <Section title="Dead loads and sidewalks" open>
               <SrcField i={i} path="loads.asphalt" label="Asphalt" unit="in" step={0.5} onSet={setP} onConfirm={confirmP} />
+              <Field label="Least asphalt for the rating (BRM 1.1: 3 in)" unit="in" value={i.loads.asphaltMin ?? 0} onChange={(v) => loads({ asphaltMin: v })} step={0.5} />
               <SrcField i={i} path="loads.railKlf" label="Rail, each side" unit="klf" step={0.005} onSet={setP} onConfirm={confirmP} />
               <SrcField i={i} path="loads.diaphragmKip" label="Diaphragms, per girder at midspan (0: none)" unit="kip" step={0.1} onSet={setP} onConfirm={confirmP} />
               <Field label="Asphalt unit weight (CDOT method)" unit="pcf" value={i.loads.asphaltPcf} onChange={(v) => loads({ asphaltPcf: v })} />

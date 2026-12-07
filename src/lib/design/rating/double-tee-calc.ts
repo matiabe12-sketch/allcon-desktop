@@ -1,7 +1,7 @@
 import type { Line } from "@/lib/calcs/library/templates";
 import { cell, COLOR_NOTE, INPUT_COLOR, isInput, num } from "../calc-style";
 import type { Figure } from "../figures";
-import { CHECK_LABEL, codeTension, Ec, strandCG, interiorMethod, isSidewalkTruckCase, legalLanes, needsPosting, postTons, rateDoubleTee, roadwayWidth, strainCompat, tensionIgnored, unitDamaged, type DtInputs } from "./double-tee";
+import { CHECK_LABEL, codeTension, Ec, ratingAsphalt, strandCG, interiorMethod, isSidewalkTruckCase, legalLanes, needsPosting, postTons, rateDoubleTee, roadwayWidth, strainCompat, tensionIgnored, unitDamaged, type DtInputs } from "./double-tee";
 import { checkStandard, DT_STANDARD_FC, DT_STANDARD_NAME, DT_STANDARD_SLAB } from "./dt-standard";
 
 const ftInText = (inches: number) => {
@@ -261,7 +261,7 @@ function methodNote(i: DtInputs, r: ReturnType<typeof rateDoubleTee>, text: (t: 
     }`,
   );
   text(
-    `Loads:- The dead loads are ${andList(["the self-weight", i.deck.present && "the deck", i.loads.asphalt > 0 && "asphalt", curbs.length > 0 && "curbs", sw.length > 0 && "sidewalks", "railings", i.loads.diaphragmKip && "diaphragms"])}. The live load on each girder uses the distribution factors calculated in section 6 (SSHB 3.23). ${
+    `Loads:- The dead loads are ${andList(["the self-weight", i.deck.present && "the deck", ratingAsphalt(i.loads) > 0 && "asphalt", curbs.length > 0 && "curbs", sw.length > 0 && "sidewalks", "railings", i.loads.diaphragmKip && "diaphragms"])}. The live load on each girder uses the distribution factors calculated in section 6 (SSHB 3.23). ${
       sw.length
         ? i.loads.sidewalkMountable
           ? `Because the sidewalk is mountable, two cases are rated and the lower rating governs (BRM 1.4(T)): trucks between the curbs${i.loads.pedestrians ? ", with pedestrian load on the sidewalk (SSHB 3.14.1.1)" : ""}; and trucks on the sidewalk, without pedestrians.${i.loads.pedestrians ? " The other case of BRM 1.4(T), full pedestrian load without vehicles, is covered by the first: for the girders, vehicles and pedestrians together load them more than pedestrians alone." : ""}`
@@ -271,6 +271,10 @@ function methodNote(i: DtInputs, r: ReturnType<typeof rateDoubleTee>, text: (t: 
           : "There is no sidewalk."
     }`,
   );
+  if (ratingAsphalt(i.loads) > i.loads.asphalt + 1e-9)
+    text(
+      `Asphalt:- ${i.loads.asphalt > 0 ? `The latest inspection report shows ${num(i.loads.asphalt)} in of asphalt` : "The deck is bare: the latest inspection report shows no asphalt"}. BRM 1.1 requires bridge decks with a bare or asphalt wearing surface to be rated for a minimum asphalt thickness of 3 in, or the average thickness shown in the most current inspection report, whichever governs. The rating therefore carries ${num(ratingAsphalt(i.loads))} in of asphalt at ${num(i.loads.asphaltPcf, 2)} pcf (BRM Table 1-1).${back ? " It is not part of the original design, so the strands are back-calculated without it, and it lowers the ratings." : ""}`,
+    );
   if (back && i.deck.present)
     text(
       "Deck:- The deck, the precast flange with its cast-in-place topping, is not rated by calculation: with no plans its reinforcement is unknown. It is rated by field inspection under BRM 1.7.2(B), as a concrete deck without plans in condition 5 or better with no distress due to load: 36 T inventory and 40 T operating for the design vehicle. MBE 6.1.5.1 likewise holds that stringer-supported concrete decks carrying normal traffic satisfactorily need not be routinely evaluated for load capacity. The deck's condition and its dead-load history (BRM 1.7.2(B) asks that the dead loads have not changed for an appreciable period) are given under the items for review.",
@@ -333,6 +337,8 @@ export function dtRatingCalcLines(i: DtInputs, title: string, figures?: { sectio
   const mt = i.materials;
   const deck = i.deck.present ? i.deck : null;
   const back = s.mode === "back-calculate";
+  /** The rating carries BRM 1.1's minimum asphalt, more than the inspection shows. */
+  const minAsphalt = ratingAsphalt(i.loads) > i.loads.asphalt + 1e-9;
   const hs = r.ratings.find((x) => x.cls === "design")!;
   // The worked girder: the one governing HS-20 inventory in flexure, at its point.
   const hsFlex = hs.per.reduce((a, c) => (c.flexInv.inv < a.flexInv.inv ? c : a));
@@ -657,7 +663,7 @@ export function dtRatingCalcLines(i: DtInputs, title: string, figures?: { sectio
     const eraDf = Math.abs(gw.dfSolve - gw.dfMulti) > 1e-9;
     const MD1 = eraSelf ? "M_{D1,0}" : "M_{D1}";
     text(
-      `The strands are not known, so they are found from the original design: the fewest whole strands that meet every condition of a ${i.bridge.yearBuilt} design of these girders${overlayOut || eraDf || eraSelf ? `, under its own loads (${[eraSelf && `concrete at ${num(i.loads.designPcf)} pcf, the unit weight of its time`, overlayOut && "without the asphalt, an overlay added later", eraDf && "with its era's distribution"].filter(Boolean).join("; ")})` : ""}, with trucks between the curbs. Every girder is checked at every point; ${s.gov} governs. The working below is for ${gw.name} at x = ${num(x, 2)} ft${twin ? `: it has the same section, prestress and dead loads as ${g.name}, the girder worked in sections 2 to 5, with its own distribution factor and pedestrian load` : ""}.`,
+      `The strands are not known, so they are found from the original design: the fewest whole strands that meet every condition of a ${i.bridge.yearBuilt} design of these girders${overlayOut || eraDf || eraSelf ? `, under its own loads (${[eraSelf && `concrete at ${num(i.loads.designPcf)} pcf, the unit weight of its time`, overlayOut && (minAsphalt ? `without the ${num(ratingAsphalt(i.loads))} in of asphalt the rating carries under BRM 1.1` : "without the asphalt, an overlay added later"), eraDf && "with its era's distribution"].filter(Boolean).join("; ")})` : ""}, with trucks between the curbs. Every girder is checked at every point; ${s.gov} governs. The working below is for ${gw.name} at x = ${num(x, 2)} ft${twin ? `: it has the same section, prestress and dead loads as ${g.name}, the girder worked in sections 2 to 5, with its own distribution factor and pedestrian load` : ""}.`,
     );
     wheelHS();
     if (eraSelf) {
@@ -669,7 +675,7 @@ export function dtRatingCalcLines(i: DtInputs, title: string, figures?: { sectio
       m("M_{D1,0}\\coloneq\\frac{w_{DC1,0}\\cdot x\\cdot\\left(L-x\\right)}{2}+\\frac{P_{dia}\\cdot\\min\\left(x,L-x\\right)}{2}=", undefined, "kip*ft");
     }
     if (overlayOut) {
-      plf("w_{AS}", wAdded,"Asphalt, added after the design (in w_DC2, section 5)");
+      plf("w_{AS}", wAdded, minAsphalt ? "Asphalt the rating carries (BRM 1.1), not in the original design (in w_DC2, section 5)" : "Asphalt, added after the design (in w_DC2, section 5)");
       m("M_{D2,0}\\coloneq M_{D2}-\\frac{w_{AS}\\cdot x\\cdot\\left(L-x\\right)}{2}=", "Superimposed dead load of the original design", "kip*ft");
     } else m("M_{D2,0}\\coloneq M_{D2}=", "Superimposed dead load of the original design", "kip*ft");
     m(`M_{D,0}\\coloneq ${MD1}+M_{D2,0}=`, "Dead load moment of the original design", "kip*ft");
@@ -800,7 +806,7 @@ export function dtRatingCalcLines(i: DtInputs, title: string, figures?: { sectio
 
   // HS-20 rating of the existing bridge (its loads and the current distribution).
   text(back ? `8. HS-20 rating of the existing bridge, ${g.name} at x` : `7. HS-20 rating of ${g.name} at x`, "subheading");
-  if (back) text(`From here on the existing bridge is rated: the dead loads of section 5${i.loads.asphalt > 0 ? " (with the asphalt)" : ""} and the distribution of section 6. These are its ratings, and they can be below the original design's.`, "note");
+  if (back) text(`From here on the existing bridge is rated: the dead loads of section 5${ratingAsphalt(i.loads) > 0 ? " (with the asphalt)" : ""} and the distribution of section 6. These are its ratings, and they can be below the original design's.`, "note");
   else wheelHS();
   m("M_{L,HS}\\coloneq M_{w,HS}\\cdot DF_{m}\\cdot\\left(1+I_m\\right)=", undefined, "kip*ft");
   if (kpt) {
@@ -883,7 +889,8 @@ export function dtRatingCalcLines(i: DtInputs, title: string, figures?: { sectio
     const why: string[] = [];
     if (i.loads.designPcf !== i.loads.concPcf) why.push(`the concrete at today's ${num(i.loads.concPcf)} pcf (BRM Table 1-1), where the design took ${num(i.loads.designPcf)} pcf`);
     if (r.era && r.era.rule !== "current" && gInv && gInv.dfMulti > gInv.dfSolve + 1e-9) why.push(`today's distribution factor, ${num(gInv.dfMulti, 3)} (SSHB 3.23.4.3), where the ${i.bridge.yearBuilt} design took ${num(gInv.dfSolve, 3)}`);
-    if (i.loads.asphalt > 0 && !i.options.solveWithOverlay) why.push(`the ${num(i.loads.asphalt)} in asphalt, placed after the original design`);
+    if (minAsphalt) why.push(`the ${num(ratingAsphalt(i.loads))} in of asphalt the rating carries (BRM 1.1), which the original design did not`);
+    else if (i.loads.asphalt > 0 && !i.options.solveWithOverlay) why.push(`the ${num(i.loads.asphalt)} in asphalt, placed after the original design`);
     if (r.condition.active) why.push("the condition as inspected");
     const list = why.length > 1 ? `${why.slice(0, -1).join(", ")} and ${why[why.length - 1]}` : why[0];
     // The original design's own result, the lowest over every girder and point the solve checks.

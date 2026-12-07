@@ -1,5 +1,5 @@
 import { MAX_DECIMALS, showNum } from "../calc-style";
-import { EP, Ec, finalTension, legalLanes, ruptureModulus, tensionIgnored, type DtInputs, type DtRating } from "./double-tee";
+import { EP, Ec, finalTension, legalLanes, ratingAsphalt, ruptureModulus, tensionIgnored, type DtInputs, type DtRating } from "./double-tee";
 import { CDOT_VEHICLES } from "./vehicles";
 
 // AASHTOWare BrR: the input sheet (every value in BrR's entry order, to model the bridge for its one
@@ -127,7 +127,7 @@ export function brrInputSheet(i: DtInputs, r: DtRating): BrrGroup[] {
       rows: [
         ["Deck", deck ? `${f(deck.thk)}" CIP concrete, composite` : "None", deck ? "Structural thickness: the full topping" : ""],
         ["Overall width", `${f(totalW / 12, 3)} ft = ${f(totalW, 1)} in`, `Edge to edge of the units; measured ${ftin(G.roadW)}`],
-        ["Wearing surface", ld.asphalt > 0 ? `Asphalt, ${f(ld.asphalt)} in, ${f(ld.asphaltPcf)} pcf` : "None", deck ? "DC2" : "DC1"],
+        ["Wearing surface", ratingAsphalt(ld) > 0 ? `Asphalt, ${f(ratingAsphalt(ld))} in, ${f(ld.asphaltPcf)} pcf` : "None", `${deck ? "DC2" : "DC1"}${ratingAsphalt(ld) > ld.asphalt ? `; BRM 1.1's minimum for a bare or asphalt-surfaced deck (inspected: ${f(ld.asphalt)} in)` : ""}`],
         ["Railings", `Left and right, ${klf(ld.railKlf)} klf`, deck ? "DC2" : "DC1"],
         ...(sw
           ? ([

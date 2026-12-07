@@ -107,3 +107,16 @@ describe("strand location note", () => {
     expect(note).toContain("the CDOH Double-T Standard (rev. 3-1-82) does not cover this bridge built in 1970 with 24\" deep units on a 33 ft span");
   });
 });
+
+describe("the strength-only note of a back-calculated rating", () => {
+  const texts = (i: DtInputs) => dtRatingCalcLines(i, "Test").flatMap((l) => ("text" in l && typeof l.text === "string" ? [l.text] : []));
+  const base: DtInputs = { ...DT_DEFAULTS, span: 29, structureLength: 30, loads: { ...DT_DEFAULTS.loads, asphalt: 0 }, options: { ...DT_DEFAULTS.options, solveForService: true } };
+  it("gives the strands and the lowest rating by strength alone, citing BRM 1.7.2(A)", () => {
+    const note = texts(base).find((t) => t.startsWith("Strength alone:-"));
+    expect(note).toBeDefined();
+    expect(note).toContain("BRM 1.7.2(A)");
+  });
+  it("is left out when the service tension isn't solved for", () => {
+    expect(texts({ ...base, options: { ...base.options, solveForService: false } }).some((t) => t.startsWith("Strength alone:-"))).toBe(false);
+  });
+});

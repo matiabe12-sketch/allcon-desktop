@@ -357,6 +357,8 @@ export function dtRatingCalcLines(i: DtInputs, title: string, figures?: { sectio
   };
   const mbeFc = 3.75; // MBE Table 6B.5.2.4-1: 3.0 ksi for 1959 and later, increased 25% for prestressed concrete
   const altFc = back && i.bridge.yearBuilt >= 1959 && Math.abs(mt.fc - mbeFc) > 1e-9 ? tryRate({ ...i, materials: { ...mt, fc: mbeFc, fci: Math.min(mt.fci, 0.8 * mbeFc) } }) : null;
+  // The strands by strength alone (the cracking moment and minimum steel kept), where the design's service tension is also solved for.
+  const altStrength = back && i.options.solveForService ? tryRate({ ...i, options: { ...i.options, solveForService: false } }) : null;
   const altAsphalt = back && !i.options.solveWithOverlay && i.loads.asphalt > 0 ? tryRate({ ...i, options: { ...i.options, solveWithOverlay: true } }) : null;
 
   text(title.toUpperCase(), "heading");
@@ -802,6 +804,17 @@ export function dtRatingCalcLines(i: DtInputs, title: string, figures?: { sectio
       sw.length && i.loads.pedestrians && "The pedestrian load is in the back-calculation with the trucks between the curbs, as the original design combined them (SSHB 3.14.1.1).",
     ].filter(Boolean);
     if (notes.length) text(`Loads of the original design:- ${notes.join(" ")}`, "note");
+    if (altStrength) {
+      // The lowest operating rating of the vehicles rated at operating only, and of those that can post.
+      const lowest = (q: ReturnType<typeof rateDoubleTee>, post: boolean) => q.ratings.filter((v) => v.cls !== "design" && (!post || v.cls !== "permit")).reduce((a, c) => (c.govOpr.opr.opr < a.govOpr.opr.opr ? c : a));
+      const now = lowest(r, false), alt = lowest(altStrength, false), altPost = lowest(altStrength, true);
+      text(
+        Math.abs(altStrength.solve.nStrands - s.nStrands) < 1e-9
+          ? "Strength alone:- Strength sets the strand count here, so sizing the strands for strength alone, the greater of the factored moment and the cracking moment as BRM 1.7.2(A) states it, gives the same strands and the same ratings."
+          : `Strength alone:- The strand count is set by the original design's service tension. Sized for strength alone, the greater of the factored moment and the cracking moment as BRM 1.7.2(A) states it, the units would have ${num(altStrength.solve.nStrands, 9)} strands in place of ${num(s.nStrands, 9)}, and the lowest operating rating factor of the legal and permit vehicles would be ${num(alt.govOpr.opr.opr, 3)} (${alt.name}) in place of ${num(now.govOpr.opr.opr, 3)} (${now.name}). ${altPost.govOpr.opr.opr >= 1 ? `No vehicle used for posting would fall below 1.0 (the lowest, ${altPost.name}, ${num(altPost.govOpr.opr.opr, 3)}), so the posting conclusion does not depend on this.` : `${altPost.name} would fall to ${num(altPost.govOpr.opr.opr, 3)}, below 1.0, so the posting conclusion depends on this.`} A girder designed in ${i.bridge.yearBuilt} also had to keep its bottom tension within the allowable under the design vehicle, so the strength-only count is a lower bound on the strands, given for comparison; it is not the basis of the rating.`,
+        "note",
+      );
+    }
   }
 
   // HS-20 rating of the existing bridge (its loads and the current distribution).

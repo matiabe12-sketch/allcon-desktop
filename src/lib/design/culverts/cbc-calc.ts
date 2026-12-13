@@ -1,4 +1,5 @@
 import type { Line } from "@/lib/calcs/library/templates";
+import { BRM_DEAD } from "../girders/lrfr";
 import { rateCulvert } from "./lrfr-culvert";
 import { ratingFactorLines, ratingTableLines } from "../girders/lrfr-calc";
 import { checksSummary } from "../checks-summary";
@@ -359,7 +360,8 @@ export function cbcCalcLines(i: CbcInputs, title: string, figures?: { section?: 
   // The load rating (LRFR), when it's turned on.
   if (i.rating?.on) {
     const q = rateCulvert(i, i.rating);
-    lines.push(...ratingFactorLines(q, "Load and Resistance Factor Rating by the AASHTO Manual for Bridge Evaluation, 6A.5.12, with the CDOT Bridge Rating Manual: every station of the box above rated in flexure (each face) and shear against each Strength I combination's permanent loads, the vehicles moved across the top through the fill. CDOT's culvert factors (BRM 1.3 M): HL-93 1.75 inventory and 1.35 operating with m = 1.2; legal loads 2.0 and permits 1.4, one lane with m = 1.0."));
+    const loads = `Loads:- The concrete of the box takes ${num(BRM_DEAD.castInPlace * 1000)} pcf, the unit weight of BRM Table 1-1 (BRM 15-2).${i.gammaC !== BRM_DEAD.castInPlace ? ` The design takes ${num(i.gammaC * 1000)} pcf, so the dead loads of the rating are not those of the design.` : ""} The fill, the earth pressures and the water are those of the design.`;
+    lines.push(...ratingFactorLines(q, "Method:- The box is rated by Load and Resistance Factor Rating (LRFR), following 6A.5.12 of the AASHTO Manual for Bridge Evaluation (MBE) and the CDOT Bridge Rating Manual (BRM), which governs where the two differ (BRM 15-1). Every station of the box is rated in flexure on each face and in shear, against the permanent loads of each Strength I combination, with the vehicles moved across the top through the fill. The live load factors are those of BRM 1.3 M: HL-93 at 1.75 for inventory and 1.35 for operating with a multiple presence factor of 1.2, and the legal loads at 2.0 and the permits at 1.4 in one lane with a multiple presence factor of 1.0.", loads));
     text(`HL-93 inventory RF ${num(q.hl93.inventory.rf, 2)} (${q.hl93.inventory.at}: ${q.hl93.inventory.limit.toLowerCase()}); operating RF ${num(q.hl93.operating.rf, 2)}.`);
     lines.push(...ratingTableLines(q, `fill ${num(i.fill, 2)} ft`));
   }

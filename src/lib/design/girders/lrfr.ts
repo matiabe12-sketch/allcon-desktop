@@ -1,6 +1,6 @@
 import { CDOT_VEHICLES, type Vehicle } from "../rating/vehicles";
 import { axlesOf, continuousBeam, type Axle, type ContinuousBeam } from "./continuous";
-import type { GirderInputs, GirderResult } from "./prestressed";
+import { criteriaInputs, designGirder, pierBarFy, shearResistanceOf, tensionForce, type GirderInputs, type GirderResult } from "./prestressed";
 
 // Load and Resistance Factor Rating (LRFR) of a prestressed girder line, AASHTO Manual for Bridge Evaluation (MBE)
 // Section 6A with the CDOT Bridge Rating Manual (BRM, September 2022), from the LRFD girder check's own results: its
@@ -15,6 +15,11 @@ import type { GirderInputs, GirderResult } from "./prestressed";
 // and the Colorado permit vehicles (BRM 1.2), each moved over the girder line's spans, IM 33% (BRM 15-4: full impact),
 // with the girder's multi-lane distribution factors (BRM 1.3 C) unless single-lane is chosen. Service III is checked
 // for the design load at inventory only (BRM 1.3 P lets the legal and permit ratings skip the service limit states).
+// Over the piers of girders made continuous (BRM 9A-2 IV): the negative moment at the pier's centerline, resisted by
+// the bars added over the pier and only the top layer of the deck's longitudinal bars, in the effective width.
+// A section short of the minimum flexural reinforcement has its resistance reduced by K (MBE 6A.5.6).
+// Dead loads (BRM 15-2, 1.1 and Table 1-1): the girder check worked out with the rating's unit weights, reinforced
+// precast concrete 163 pcf and cast-in-place concrete 150 pcf, and not less than 3 in of asphalt (ratingDesign).
 // kip, ft, ksi.
 
 export type MbeEdition = "2nd" | "3rd";
@@ -38,6 +43,17 @@ export type LrfrSettings = {
   evAt130: boolean;
   /** Rate shear (BRM 1.4 M: required for LRFD concrete bridges built after 2001). */
   shear: boolean;
+  /**
+   * Pedestrians on the sidewalks with the vehicles. Off by default: they need not be taken with the vehicles in a
+   * rating unless significant pedestrian loading is expected to coincide with the heaviest traffic (MBE 6A.2.3.4).
+   */
+  pedestrians?: boolean;
+  /**
+   * Service III at the top of the girder near an interior support governs the inventory rating too. Off by default:
+   * AASHTO 5.12.3.3.6 lets the top of the girder at an interior support be designed as reinforced concrete at the
+   * strength limit state instead, which the negative moment rating over the pier is; the stress is still reported.
+   */
+  topTension?: boolean;
 };
 
 export const LRFR_DEFAULTS: LrfrSettings = { on: false, route: "state", adtt: null, condition: "good", system: 1, dwMeasured: false, edition: "3rd", lanes: "multi", evAt130: false, shear: true };
@@ -126,10 +142,99 @@ export type LrfrResult = ReturnType<typeof rateGirder>;
 const trunc = (v: number, d: number) => Math.floor(v * 10 ** d + 1e-9) / 10 ** d;
 
 /**
+ * MBE 6A.5.6: a section that doesn't meet the minimum flexural reinforcement of AASHTO 5.6.3.3 has its flexural
+ * resistance multiplied by K = Mr / Mmin ≤ 1.0, with Mr = φMn and Mmin the lesser of Mcr and 1.33 Mu.
+ */
+export function minReinforcementK(phiMn: number, Mcr: number, Mu: number) {
+  const Mmin = Math.min(Mcr, 1.33 * Math.abs(Mu));
+  return Mmin > 1e-9 && phiMn < Mmin ? phiMn / Mmin : 1;
+}
+
+type StationOf = GirderResult["stations"][number];
+/** A station's negative moment side as a rating takes it: at a girder's end over a pier, at the pier's centerline (BRM 9A-2 IV). */
+export const negativeOf = (st: StationOf) => st.negativePier ?? st.negative;
+
+export const TOP_TENSION = "Service III, tension at the top of the girder";
+/**
+ * Service III at the top of a girder made continuous, near an interior support (AASHTO 5.12.3.3.6): the tension from
+ * the negative moments on the composite section against Table 5.9.2.3.1b-1's limits with f′c for f′ci: 0.24√f′c where
+ * bonded bars can take the tension force of the uncracked section at 0.5·fy ≤ 30 ksi (here the deck's bars over the
+ * pier), otherwise 0.0948√f′c ≤ 0.2 ksi. Stresses in ksi, compression +; null where the vehicles give no negative moment.
+ */
+export function topTension(i: Pick<GirderInputs, "fc" | "fy" | "pierBars">, line: GirderResult, st: StationOf, pedestrians: boolean) {
+  const n = st.negative;
+  if (!n) return null;
+  const MllN = n.Mll - (pedestrians ? 0 : (n.pl ?? 0)); // kip·ft, the vehicles alone
+  if (!(MllN < -1e-6)) return null;
+  const { comp, g } = line;
+  const Md = (n.Mdc2 + n.Mdw + n.Mr) * 12; // kip·in on the composite section
+  const fD = st.service.topPre + Md / comp.Stc;
+  const fL = (-MllN * 12) / comp.Stc; // tension from the live load
+  // The tension force at the design load (γL 0.80), uncracked: the girder's tensile zone and the deck over it.
+  const M = Md + 0.8 * MllN * 12;
+  const fTop = st.service.topPre + M / comp.Stc;
+  const fBot = st.service.botPre - M / comp.Sbc;
+  const deck = Math.max(0, (-M * (comp.deckCg - comp.yb)) / comp.I) * comp.n * comp.beff * comp.ts;
+  const T = tensionForce(line.shape.profile, g.h, fTop, fBot) + deck;
+  const fs = Math.min(0.5 * pierBarFy(i), 30);
+  const As = (line.negativeSectionTop ?? line.negativeSection)?.As ?? 0;
+  const bars = As * fs >= T;
+  const fR = bars ? 0.24 * Math.sqrt(i.fc) : Math.min(0.0948 * Math.sqrt(i.fc), 0.2);
+  return { fR, fD, fL, T, fs, As, bars, rf: (fR + fD) / (0.8 * fL) };
+}
+/** Where that is on the girder's axis: past the bearing to the pier's centerline at a girder's end over a pier. */
+export const xNegativeOf = (line: Pick<GirderResult, "L" | "La" | "shift">, st: Pick<StationOf, "x" | "pier" | "negativePier">) => (st.pier && st.negativePier ? (st.x < line.L / 2 ? 0 : line.La) - line.shift : st.x);
+
+/**
+ * The dead loads a rating carries (BRM 15-2: worked out by BRM 1.1): Table 1-1's unit weights, reinforced precast
+ * concrete 163 pcf, cast-in-place concrete 150 pcf and asphalt 146.667 pcf, with not less than 3 in of asphalt on a
+ * deck with a bare or asphalt wearing surface (or the latest inspection report's thickness, where it is more).
+ */
+export const BRM_DEAD = { precast: 0.163, castInPlace: 0.15, asphaltPcf: 146.667, minAsphalt: 3 };
+/** The least wearing surface a rating carries, psf: 3 in of asphalt (BRM 1.1, Table 1-1). */
+export const BRM_MIN_WEARING = Math.round((BRM_DEAD.minAsphalt / 12) * BRM_DEAD.asphaltPcf * 100) / 100;
+
+/** The girder check's inputs with the dead loads of a rating (BRM 15-2, 1.1 and Table 1-1). */
+export function ratingInputs(i: GirderInputs): GirderInputs {
+  return { ...i, wcLoad: BRM_DEAD.precast, wcDeckLoad: BRM_DEAD.castInPlace, fws: Math.max(i.fws, BRM_MIN_WEARING) };
+}
+
+type RatedDesign = Parameters<typeof rateGirder>[1];
+/** The girder check a rating is taken from: worked out with the rating's dead loads (the design's own result where they are the same). */
+export function ratingDesign(i: GirderInputs, design?: RatedDesign): { inputs: GirderInputs; design: RatedDesign } {
+  const inputs = ratingInputs(i);
+  // What the design check carries, by its criteria (CDOT's add 5 pcf of reinforcement to the concrete's own weight).
+  const c = criteriaInputs(i);
+  // A haunch worked out from the camber is the design's: the rating keeps it (the bridge's geometry), not one
+  // worked out again from its own dead loads.
+  const worked = c.haunchMode === "computed" || c.haunchMode === "supports";
+  const own = design ?? designGirder(i);
+  const haunchOf = worked ? (span: number, exterior: boolean) => own.spans[span]?.[exterior ? "exterior" : "interior"].haunch.design : undefined;
+  const sectionHaunchOf = (span: number, exterior: boolean) => ratingHaunch(c, own.spans[span]?.[exterior ? "exterior" : "interior"].haunch);
+  // Table 1-1's unit weights as they are, whatever the criteria would add to them.
+  return { inputs, design: designGirder(inputs, { wcLoad: BRM_DEAD.precast, wcDeckLoad: BRM_DEAD.castInPlace, haunchOf, sectionHaunchOf, stirrupsAveraged: true }) };
+}
+
+/**
+ * The haunch a rating counts in the composite section (CDOT BRM 9A: the haunch used for the section properties, the
+ * rest carried as load): the least along the girder. Where the haunch is worked out from the camber that is the
+ * smaller of the one at the bearings and the one at midspan with an over-cambered girder; a single entered haunch is
+ * taken as it is.
+ */
+export function ratingHaunch(i: Pick<GirderInputs, "haunch">, h?: { D1?: number; D2?: number; D2over?: number }) {
+  if (!h || h.D1 === undefined) return Math.max(0, i.haunch);
+  return Math.max(0, Math.min(h.D1, h.D2over ?? h.D2 ?? h.D1));
+}
+
+/**
  * The ratings of every girder line (interior and exterior, every span) for every vehicle: the lowest rating factor over
  * the points of interest and limit states, where it occurs, and its tons; the posting and color code (BRM 1.15, 1.16).
  */
-export function rateGirder(i: GirderInputs, r: { spans: { index: number; L: number; interior: GirderResult; exterior: GirderResult }[]; continuous: boolean }, settings: LrfrSettings = LRFR_DEFAULTS) {
+export function rateGirder(
+  i: GirderInputs,
+  r: { spans: { index: number; L: number; interior: GirderResult; exterior: GirderResult }[]; continuous: boolean; restraint?: Record<"interior" | "exterior", { effective: boolean[] }> | null },
+  settings: LrfrSettings = LRFR_DEFAULTS,
+) {
   const s = settings;
   const phiCS = Math.max(0.85, CONDITION_FACTOR[s.condition] * s.system);
   // Shear: φs = 1.0 (MBE C6A.4.2.4: system factors aren't for shear).
@@ -146,15 +251,23 @@ export function rateGirder(i: GirderInputs, r: { spans: { index: number; L: numb
   const beam: ContinuousBeam | null = r.continuous ? continuousBeam(r.spans.map((sp) => sp.interior.La)) : null;
   const simple = r.spans.map((sp) => continuousBeam([sp.L]));
   const envCache = new Map<string, { Mpos: number; Mneg: number; V: number }>();
-  const envelope = (v: RatingVehicle, k: number, line: GirderResult, x: number) => {
-    const key = `${v.name}|${k}|${Math.round(x * 1000)}`;
+  // A span whose continuity joint isn't fully effective (5.12.3.3, CDOT BDM 5.7.3) also acts as a simple span, as the
+  // girder check takes it for HL-93; where the joints are fully effective the vehicles ride the continuous beam alone.
+  // Without the girder check's joints (a result that doesn't carry them), enveloped: the conservative side.
+  const simpleToo = (k: number, girder: "interior" | "exterior") => {
+    const eff = r.restraint?.[girder].effective;
+    return !eff || !eff[k] || !eff[k + 1];
+  };
+  const envelope = (v: RatingVehicle, k: number, girder: "interior" | "exterior", line: GirderResult, x: number) => {
+    const also = simpleToo(k, girder);
+    const key = `${v.name}|${k}|${also ? 1 : 0}|${Math.round(x * 1000)}`;
     let e = envCache.get(key);
     if (!e) {
-      const one = simple[k].vehicleEnvelope(0, x, v.axles, 0.33);
+      const one = simple[k].vehicleEnvelope(0, Math.min(Math.max(x, 0), r.spans[k].L), v.axles, 0.33); // x past a bearing: the pier's centerline
       if (beam) {
         const c = beam.vehicleEnvelope(k, x + line.shift, v.axles, 0.33);
         // A continuity joint that isn't fully effective is enveloped with the simple span, as the girder check does.
-        e = { Mpos: Math.max(c.Mpos, one.Mpos), Mneg: c.Mneg, V: Math.max(c.V, one.V) };
+        e = also ? { Mpos: Math.max(c.Mpos, one.Mpos), Mneg: c.Mneg, V: Math.max(c.V, one.V) } : { Mpos: c.Mpos, Mneg: c.Mneg, V: c.V };
       } else e = { Mpos: one.Mpos, Mneg: 0, V: one.V };
       // A permit's lane load (MBE 6A.4.5.4.1, BRM 15-8): 0.2 klf per lane where it adds to the permit's effect, on
       // spans of 200 ft or more, and for negative moments over the piers of continuous spans. No impact on it.
@@ -172,24 +285,40 @@ export function rateGirder(i: GirderInputs, r: { spans: { index: number; L: numb
 
   type Effect = { M: number; Mneg: number; V: number };
   /** The lowest RF on a girder line for a live load given per station (with its distribution), at a γL. */
-  const lineRating = (k: number, girder: "interior" | "exterior", line: GirderResult, live: (st: GirderResult["stations"][number]) => Effect, gammaL: number): RatingAt => {
+  const lineRating = (k: number, girder: "interior" | "exterior", line: GirderResult, live: (st: GirderResult["stations"][number]) => Effect, gammaL: number, ownShear = false): RatingAt => {
     let best: RatingAt = { rf: Infinity, span: k, girder, x: 0, limit: "" };
     const take = (rf: number, x: number, limit: string) => {
       if (Number.isFinite(rf) && rf < best.rf) best = { rf, span: k, girder, x, limit };
     };
-    const negCap = line.negativeSection?.phiMn ?? 0;
+    // Over the piers: the bars added there and the top layer of the deck's bars alone (BRM 9A-2 IV).
+    const negSec = line.negativeSectionTop ?? line.negativeSection;
+    const negCap = negSec?.phiMn ?? 0;
     for (const st of line.stations) {
       const L = live(st);
-      // Flexure, positive: C = φc·φs·φMn (5.6.3.2, the girder check's).
-      if (L.M > 1e-6 && !st.pier) take((phiCS * st.phiMn - gDC * (st.Mg + st.Mdeck + st.Mdc2) - gDW * st.Mdw) / (gammaL * L.M), st.x, "Strength, flexure (positive)");
-      // Flexure, negative, over the piers (the deck's bars; restraint moments at γP 1.0).
-      const n = st.negative;
+      // Flexure, positive: C = φc·φs·K·φMn (5.6.3.2, the girder check's; K: MBE 6A.5.6).
+      if (L.M > 1e-6 && !st.pier) take((phiCS * minReinforcementK(st.phiMn, st.Mcr, st.Mu) * st.phiMn - gDC * (st.Mg + st.Mdeck + st.Mdc2) - gDW * st.Mdw) / (gammaL * L.M), st.x, "Strength, flexure (positive)");
+      // Flexure, negative: over a pier at its centerline (BRM 9A-2 IV); the restraint moments at γP 1.0.
+      const n = negativeOf(st);
       if (n && n.inRegion && L.Mneg < -1e-6 && negCap > 0) {
         const dead = -(gDC * (st.Mg + st.Mdeck + n.Mdc2) + gDW * n.Mdw + n.Mr); // hogging, positive
-        take((phiCS * negCap - dead) / (gammaL * -L.Mneg), st.x, "Strength, flexure (negative)");
+        // Where the pier bars' lengths are given: the bars developed at this point.
+        const cap = (line.negativeSectionTop ? n.phiMnTop : n.phiMn) ?? negCap;
+        take((phiCS * minReinforcementK(cap, negSec!.Mcr, n.Mu) * cap - dead) / (gammaL * -L.Mneg), st.x, "Strength, flexure (negative)");
       }
       // Shear, where the girder check works it out (from the critical section in).
-      if (s.shear && st.phiVn && L.V > 1e-6) take((phiCV * st.phiVn - gDC * Math.abs(st.Vdc) - gDW * Math.abs(st.Vdw)) / (gammaL * L.V), st.x, "Strength, shear");
+      if (s.shear && st.phiVn && L.V > 1e-6) {
+        // The resistance goes with the loading (AASHTO 5.7.3.4.2; MBE 6A.5.8): HL-93 takes the girder check's, worked
+        // out for it; another vehicle its own factored shear and moment on the same flexural tension side.
+        let phiVn = st.phiVn;
+        const res = ownShear ? shearResistanceOf(st) : undefined;
+        if (res) {
+          const Vu = gDC * Math.abs(st.Vdc) + gDW * Math.abs(st.Vdw) + gammaL * L.V;
+          const ng = st.negative;
+          const Mu = res.side === "negative" && ng ? -(gDC * (st.Mg + st.Mdeck + ng.Mdc2) + gDW * ng.Mdw + ng.Mr) - gammaL * L.Mneg : gDC * (st.Mg + st.Mdeck + st.Mdc2) + gDW * st.Mdw + gammaL * L.M;
+          phiVn = res.at(Math.max(0, Mu), Vu);
+        }
+        take((phiCV * phiVn - gDC * Math.abs(st.Vdc) - gDW * Math.abs(st.Vdw)) / (gammaL * L.V), st.x, "Strength, shear");
+      }
     }
     return best;
   };
@@ -201,18 +330,39 @@ export function rateGirder(i: GirderInputs, r: { spans: { index: number; L: numb
   const lowest = (f: (l: (typeof lines)[number]) => RatingAt, onlyInterior = false) => lines.filter((l) => !onlyInterior || l.girder === "interior").map(f).reduce((a, b) => (b.rf < a.rf ? b : a));
 
   // HL-93: the girder check's envelopes (with IM and the distribution factors). Inventory 1.75, operating 1.35.
-  const hl = (st: GirderResult["stations"][number]): Effect => ({ M: st.Mll, Mneg: st.negative?.Mll ?? 0, V: st.Vll });
+  // Less the pedestrians the design check adds to them (3.6.1.6), unless the rating keeps them (MBE 6A.2.3.4).
+  const ped = (st: GirderResult["stations"][number]) => (s.pedestrians ? { M: 0, V: 0, Mneg: 0 } : (st.pl ?? { M: 0, V: 0, Mneg: 0 }));
+  const hl = (st: GirderResult["stations"][number]): Effect => {
+    const n = negativeOf(st);
+    return { M: st.Mll - ped(st).M, Mneg: (n?.Mll ?? 0) - (s.pedestrians ? 0 : (n?.pl ?? 0)), V: st.Vll - ped(st).V };
+  };
   const invStrength = lowest((l) => lineRating(l.k, l.girder, l.line, hl, 1.75));
+  /** The top of the girder near an interior support, under the negative moments (AASHTO 5.12.3.3.6). */
+  function topRating(line: GirderResult, k: number, girder: "interior" | "exterior"): (RatingAt & { bars: boolean }) | null {
+    let best: (RatingAt & { bars: boolean }) | null = null;
+    for (const st of line.stations) {
+      const t = topTension(i, line, st, !!s.pedestrians);
+      if (t && (!best || t.rf < best.rf)) best = { rf: t.rf, span: k, girder, x: st.x, limit: TOP_TENSION, bars: t.bars };
+    }
+    return best;
+  }
+  const tops = lines.map((l) => topRating(l.line, l.k, l.girder)).filter((t) => t !== null);
+  const topOnly = tops.length ? { ...tops.reduce((a, b) => (b.rf < a.rf ? b : a)), governs: !!s.topTension } : null;
   const serviceOnly = lowest((l) => serviceRating(l.line, l.k, l.girder));
-  /** Service III, bottom tension, design load inventory only (MBE Table 6A.4.2.2-1, γL 0.80): RF = (fR + fD) / (0.8·fL). */
+  /** Service III, tension at the bottom and, near an interior support, at the top; design load inventory only (MBE Table 6A.4.2.2-1, γL 0.80): RF = (fR + fD) / (0.8·fL). */
   function serviceRating(line: GirderResult, k: number, girder: "interior" | "exterior"): RatingAt {
     let best: RatingAt = { rf: Infinity, span: k, girder, x: 0, limit: "Service III, tension" };
     for (const st of line.stations) {
-      if (st.pier || !(st.Mll > 1e-6)) continue;
-      const fL = (st.Mll * 12) / line.comp.Sbc; // ksi, tension from the live load
+      const Mveh = st.Mll - ped(st).M; // the vehicles alone
+      if (st.pier || !(Mveh > 1e-6)) continue;
+      const fL = (Mveh * 12) / line.comp.Sbc; // ksi, tension from the live load
       const fD = st.service.botIII + (line.gammaLL3 * st.Mll * 12) / line.comp.Sbc; // prestress and dead loads, compression +
       const rf = (tensLimit + fD) / (0.8 * fL);
       if (rf < best.rf) best = { rf, span: k, girder, x: st.x, limit: "Service III, tension" };
+    }
+    if (s.topTension) {
+      const t = topRating(line, k, girder);
+      if (t && t.rf < best.rf) best = t;
     }
     return best;
   }
@@ -231,10 +381,14 @@ export function rateGirder(i: GirderInputs, r: { spans: { index: number; L: numb
         l.girder,
         l.line,
         (st) => {
-          const e = envelope(v, l.k, l.line, st.x);
-          return { M: e.Mpos * df.M, Mneg: e.Mneg * (st.negative?.df ?? df.M), V: e.V * df.V };
+          const e = envelope(v, l.k, l.girder, l.line, st.x);
+          // Over a pier, the negative moment at the pier's centerline (BRM 9A-2 IV).
+          const xN = xNegativeOf(l.line, st);
+          const eN = xN === st.x ? e : envelope(v, l.k, l.girder, l.line, xN);
+          return { M: e.Mpos * df.M, Mneg: eN.Mneg * (st.negative?.df ?? df.M), V: e.V * df.V };
         },
         gammaL,
+        true,
       );
     };
     const rf = lowest(of);
@@ -242,8 +396,17 @@ export function rateGirder(i: GirderInputs, r: { spans: { index: number; L: numb
     return { name: v.name, level: v.level, tons: v.tons, gammaL, rf, rfInterior, ratingTons: v.tons === null ? null : trunc(rf.rf * v.tons, 1) };
   });
 
+  // The longitudinal reinforcement with the shear (MBE 6A.5.8: checked where the MCFT gives the shear resistance;
+  // AASHTO 5.7.3.5), at the design load: the girder check's own results, the one closest to its limit.
+  const longAll = lines.flatMap((l) => l.line.checks.filter((c) => c.id === "long" || c.id === "long-brg").map((c) => ({ span: l.k, girder: l.girder, name: c.name, demand: c.demand, capacity: c.capacity, ok: c.ok, note: c.note ?? "" })));
+  const longWorst = longAll.length ? longAll.reduce((a, b) => (b.demand / Math.max(b.capacity, 1e-9) > a.demand / Math.max(a.capacity, 1e-9) ? b : a)) : null;
+  const longitudinal = s.shear && longWorst ? { ok: longAll.every((c) => c.ok), worst: longWorst } : null;
+
   const summary = summarizeRatings(ratings, s);
   return {
+    longitudinal,
+    /** Service III at the top of the girder near an interior support: reported; governs only if the setting says so. */
+    topTension: topOnly,
     settings: s,
     factors: { phiC: CONDITION_FACTOR[s.condition], phiS: s.system, phiCS, phiCV, gDC, gDW, gLegal, gPermit, gEV, tensLimit },
     hl93: { inventory: { ...inventory, rf: trunc(inventory.rf, 2) }, inventoryStrength: invStrength, inventoryService: serviceOnly, operating: { ...operating, rf: trunc(operating.rf, 2) } },

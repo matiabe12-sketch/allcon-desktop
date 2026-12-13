@@ -1,3 +1,4 @@
+import { shrinkageFy } from "../bar-yield";
 import { BARS, DesignError, type Check } from "../walls/cip";
 import { roundSection } from "../piers/round-section";
 import { broms, type SoilKind } from "../signals/foundation";
@@ -144,7 +145,7 @@ export function designNoiseWall(i: NoiseWallInputs) {
   add({ id: "panel-shear", name: "Panel shear under wind (β = 2)", demand: VuP, capacity: 0.9 * Vc, unit: "kip/ft", ref: "AASHTO 5.7.3.3" });
   // Shrinkage and temperature (5.10.6): each face As ≥ 1.30·b·h/(2(b + h)·fy), 0.11 to 0.60 in²/ft; spacing ≤ 3·t and 18 in.
   const bLeast = Math.min(i.panelH, i.H) * 12;
-  const AsTs = Math.min(0.6, Math.max(0.11, (1.3 * bLeast * i.tp) / (2 * (bLeast + i.tp) * i.fy)));
+  const AsTs = Math.min(0.6, Math.max(0.11, (1.3 * bLeast * i.tp) / (2 * (bLeast + i.tp) * shrinkageFy(i.fy))));
   add({ id: "panel-ts", name: "Shrinkage and temperature bars, each face", demand: AsTs, capacity: As, unit: "in²/ft", ref: "AASHTO Eq. 5.10.6-1" });
   add({ id: "panel-spacing", name: "Bar spacing ≤ 3·t and 18 in.", demand: i.barSpacing, capacity: Math.min(3 * i.tp, 18), unit: "in.", ref: "AASHTO 5.10.6" });
   let panelCol: { Mu: number; Vu: number; Mn: number; Vc: number } | null = null;

@@ -31,6 +31,9 @@ export type LiveEnvelope = {
   Mpos: number;
   Mneg: number;
   V: number;
+  /** The moment at the section under the loading that gives V (the truck or tandem where its shear is largest, with
+   * IM, and the lane load on the lengths that add to that shear), signed: the moment that comes with the shear. */
+  Mv: number;
   /** What governs the negative moment. */
   negGoverns: "truck or tandem with the lane" | "90% of two trucks with the lane (3.6.1.3.1)" | "none";
   /** The fatigue truck (3.6.1.4.1: one design truck, its rear axles 30 ft apart), per lane, without IM. */
@@ -176,6 +179,7 @@ export function continuousBeam(spans: number[], custom?: NonprismaticSupports) {
     let Mmax = 0;
     let Mmin = 0;
     let Vmax = 0;
+    let MvAxles = 0; // the axles' moment where their shear is largest
     const groups = [...REAR.map(truck), TANDEM];
     const truckMin = { v: 0 };
     let tandemMin = 0;
@@ -191,7 +195,10 @@ export function continuousBeam(spans: number[], custom?: NonprismaticSupports) {
           else tandemMin = Math.min(tandemMin, mm);
           for (const side of [-1, 1] as const) {
             const v = Math.abs(response(axles, ilV, p, dir, side));
-            if (v > Vmax) Vmax = v;
+            if (v > Vmax) {
+              Vmax = v;
+              MvAxles = mm;
+            }
           }
         }
       }
@@ -236,6 +243,24 @@ export function continuousBeam(spans: number[], custom?: NonprismaticSupports) {
     const Mpos = Mmax * (1 + IM) + lM.pos;
     const MnegStd = Mmin * (1 + IM) + lM.neg;
     const V = Vmax * (1 + IM) + Math.max(lV.pos, -lV.neg);
+    // The lane load that goes with that shear: on the lengths where the shear's influence line has the governing sign.
+    const laneSign = lV.pos >= -lV.neg ? 1 : -1;
+    let MvLane = 0;
+    for (let j = 0; j < n; j++) {
+      const cuts = j === s ? [0, x, spans[j]] : [0, spans[j]];
+      for (let c = 0; c + 1 < cuts.length; c++) {
+        const a0 = cuts[c];
+        const a1 = cuts[c + 1];
+        if (a1 - a0 < 1e-9) continue;
+        const K = 200;
+        const h = (a1 - a0) / K;
+        for (let q = 0; q < K; q++) {
+          const at = starts[j] + a0 + (q + 0.5) * h;
+          if (ilV(at) * laneSign > 0) MvLane += LANE * ilM(at) * h;
+        }
+      }
+    }
+    const Mv = MvAxles * (1 + IM) + MvLane;
 
     // 3.6.1.3.1: for negative moment between the points of contraflexure under a uniform load on all
     // spans, 90% of two design trucks (14 ft between the 32 kip axles, at least 50 ft from the lead
@@ -266,7 +291,7 @@ export function continuousBeam(spans: number[], custom?: NonprismaticSupports) {
         negGoverns = "90% of two trucks with the lane (3.6.1.3.1)";
       }
     }
-    return { Mpos, Mneg: Math.min(0, Mneg), V, negGoverns, fatPos, fatNeg };
+    return { Mpos, Mneg: Math.min(0, Mneg), V, Mv, negGoverns, fatPos, fatNeg };
   }
 
   /** A single vehicle's envelope per lane at x in span s (IM on its axles, no lane load): moved both ways, every axle also on the section. */

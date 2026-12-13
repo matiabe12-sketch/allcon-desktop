@@ -1,4 +1,4 @@
-import { LRFR_DEFAULTS, ratingFactors, ratingVehicles, summarizeRatings, truncate, type LrfrSettings, type RatingAt, type VehicleRating } from "../girders/lrfr";
+import { BRM_DEAD, LRFR_DEFAULTS, ratingFactors, ratingVehicles, summarizeRatings, truncate, type LrfrSettings, type RatingAt, type VehicleRating } from "../girders/lrfr";
 import { CASES, combos, designCbc, type CbcInputs } from "./cbc";
 
 // Load and Resistance Factor Rating of a reinforced concrete box culvert (MBE 6A.5.12 with the CDOT Bridge Rating Manual),
@@ -10,7 +10,13 @@ import { CASES, combos, designCbc, type CbcInputs } from "./cbc";
 
 export const CULVERT_GAMMA = { inventory: 1.75, operating: 1.35, legal: 2.0, permit: 1.4 };
 
-export function rateCulvert(i: CbcInputs, settings: LrfrSettings = { ...LRFR_DEFAULTS, ...(i.rating ?? {}), on: true }) {
+/** The box culvert's inputs with the dead loads of a rating (CDOT BRM 15-2, 1.1 and Table 1-1): its concrete at 150 pcf. */
+export function culvertRatingInputs(i: CbcInputs): CbcInputs {
+  return { ...i, gammaC: BRM_DEAD.castInPlace };
+}
+
+export function rateCulvert(entered: CbcInputs, settings: LrfrSettings = { ...LRFR_DEFAULTS, ...(entered.rating ?? {}), on: true }) {
+  const i = culvertRatingInputs(entered);
   const s = settings;
   const f = ratingFactors(s);
   const r = designCbc(i);

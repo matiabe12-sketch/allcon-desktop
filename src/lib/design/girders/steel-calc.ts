@@ -1,5 +1,6 @@
 import type { Line } from "@/lib/calcs/library/templates";
-import { rateSteelGirder } from "./lrfr-steel";
+import { BRM_DEAD } from "./lrfr";
+import { rateSteelGirder, steelRatingInputs } from "./lrfr-steel";
 import { ratingFactorLines, ratingTableLines } from "./lrfr-calc";
 import type { Figure } from "../figures";
 import { COLOR_NOTE, isInput, num } from "../calc-style";
@@ -1064,10 +1065,17 @@ export function steelCalcLines(i: SteelGirderInputs, title: string, result?: Ste
   // The load rating (LRFR), when it's turned on.
   if (i.rating?.on) {
     const q = rateSteelGirder(i, i.rating);
-    lines.push(...ratingFactorLines(q, "Load and Resistance Factor Rating by the AASHTO Manual for Bridge Evaluation, Section 6A.6, with the CDOT Bridge Rating Manual: every check of the girder line above rated (flexure, shear, Service II's flange stresses), each check's dead and live parts found by running it with almost none and with all of the live load; other vehicles scale the live part by their effect over HL-93's on the same beam."));
+    const ri = steelRatingInputs(i);
+    const deck = `the cast-in-place deck and haunch at ${num(BRM_DEAD.castInPlace * 1000)} pcf`;
+    const differs = [...(i.wcDeck !== BRM_DEAD.castInPlace ? [`its deck at ${num(i.wcDeck * 1000)} pcf`] : []), ...(ri.loads.fws > i.loads.fws + 1e-9 ? [`a wearing surface of ${num(i.loads.fws, 2)} psf`] : [])];
+    const loads =
+      i.loads.mode === "entered"
+        ? "Loads:- The dead loads of this girder line are entered as line loads and are rated as entered. They are to be those of a rating (BRM 15-2 and Table 1-1): cast-in-place concrete at 150 pcf and not less than 3 in of asphalt at 146.667 pcf (BRM 1.1)."
+        : `Loads:- The dead loads take the unit weights of BRM Table 1-1 (BRM 15-2): ${deck} and asphalt at ${num(BRM_DEAD.asphaltPcf, 3)} pcf. The wearing surface is ${num(ri.loads.fws, 2)} psf${ri.loads.fws > i.loads.fws + 1e-9 ? `, the ${num(BRM_DEAD.minAsphalt)} in of asphalt that BRM 1.1 requires as a minimum` : ""}.${differs.length ? ` The design check takes ${differs.join(" and ")}, so the dead loads of the rating are not those of the design check.` : ""}`;
+    lines.push(...ratingFactorLines(q, "Method:- The girder line is rated by Load and Resistance Factor Rating (LRFR), following Section 6A.6 of the AASHTO Manual for Bridge Evaluation (MBE) and the CDOT Bridge Rating Manual (BRM), which governs where the two differ (BRM 15-1). Every check of the girder line is rated: flexure, shear and the flange stresses of Service II. The dead and live parts of each check are found by running it with almost none and with all of the live load. The other vehicles scale the live part by their effect over that of HL-93 on the same beam.", loads));
     const at = (a: { girder: string; span: number; x: number; limit: string }) => `span ${a.span + 1}, ${num(a.x, 1)} ft: ${a.limit.toLowerCase()}`;
     text(`HL-93 inventory RF ${num(q.hl93.inventory.rf, 2)} (strength ${num(q.hl93.inventoryStrength.rf, 3)} at ${at(q.hl93.inventoryStrength)}; Service II, γL 1.30, ${num(q.hl93.inventoryService.rf, 3)} at ${at(q.hl93.inventoryService)}); operating RF ${num(q.hl93.operating.rf, 2)} at ${at(q.hl93.operating)}.`);
-    lines.push(...ratingTableLines(q, `${num(i.loads.fws, 2)} psf`));
+    lines.push(...ratingTableLines(q, i.loads.mode === "entered" ? `${num(i.loads.dw, 3)} klf entered` : `${num(ri.loads.fws, 2)} psf`));
   }
   lines.push(
     ...checksSummary([

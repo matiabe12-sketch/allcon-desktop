@@ -1,5 +1,5 @@
 import { continuousBeam } from "./continuous";
-import { LRFR_DEFAULTS, vehicleGamma, ratingFactors, ratingVehicles, summarizeRatings, truncate, type LrfrSettings, type RatingAt, type VehicleRating } from "./lrfr";
+import { BRM_DEAD, BRM_MIN_WEARING, LRFR_DEFAULTS, vehicleGamma, ratingFactors, ratingVehicles, summarizeRatings, truncate, type LrfrSettings, type RatingAt, type VehicleRating } from "./lrfr";
 import { designSteelGirder, type SteelGirderInputs } from "./steel";
 
 // Load and Resistance Factor Rating of a composite steel I-girder (MBE 6A.6 with the CDOT Bridge Rating Manual), from
@@ -27,7 +27,16 @@ const LIMIT: Record<string, string> = {
 /** Service II's live load factors (MBE Table 6A.4.2.2-1): design inventory 1.30, operating 1.00, legal 1.30, permit 1.00. */
 const SVC = { inventory: 1.3, operating: 1.0, legal: 1.3, permit: 1.0 };
 
-export function rateSteelGirder(i: SteelGirderInputs, settings: LrfrSettings = { ...LRFR_DEFAULTS, ...(i.rating ?? {}), on: true }) {
+/**
+ * The girder check's inputs with the dead loads of a rating (CDOT BRM 15-2, 1.1 and Table 1-1): the cast-in-place deck
+ * and haunch at 150 pcf and not less than 3 in of asphalt. Dead loads entered as line loads stay as entered.
+ */
+export function steelRatingInputs(i: SteelGirderInputs): SteelGirderInputs {
+  return { ...i, wcDeckLoad: BRM_DEAD.castInPlace, loads: { ...i.loads, fws: Math.max(i.loads.fws, BRM_MIN_WEARING) } };
+}
+
+export function rateSteelGirder(entered: SteelGirderInputs, settings: LrfrSettings = { ...LRFR_DEFAULTS, ...(entered.rating ?? {}), on: true }) {
+  const i = steelRatingInputs(entered);
   const s = settings;
   const f = ratingFactors(s);
   const base = { ...i, eta: 1 };

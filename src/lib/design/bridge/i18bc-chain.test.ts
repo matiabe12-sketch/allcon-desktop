@@ -130,7 +130,8 @@ describe("I-18-BC through the Bridge, end to end", async () => {
 
   it("designs the girders with the girder schedule's 38 strands, all but the bearing's longitudinal reinforcement passing", () => {
     // The bearing's longitudinal reinforcement (AASHTO 5.7.3.5-2, required at CDOT integral abutments by BDM 5.6.4): the
-    // sealed design's own girder output shows the same shortfall at the bearing.
+    // sealed design's own girder output shows the same shortfall at the bearing. Shear passes with the plans' D20 web
+    // stirrups (B19: 0.40 in² at 9 in past the first 30 sets).
     expect(r.verdicts["Girders, spans 1–2"].fail.every((x) => x.startsWith("Longitudinal reinforcement at the bearing"))).toBe(true);
   });
 

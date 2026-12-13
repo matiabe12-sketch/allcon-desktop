@@ -41,7 +41,7 @@ import { CALC_FILE, newCalcKey } from "@/lib/calcs/server";
 import { emptyCalc } from "@/lib/calcs/types";
 import { designStripSeal } from "@/lib/design/joints/strip-seal";
 import { designModular } from "@/lib/design/joints/modular";
-import { LRFR_DEFAULTS, rateGirder, type LrfrResult } from "@/lib/design/girders/lrfr";
+import { LRFR_DEFAULTS, rateGirder, ratingDesign, type LrfrResult } from "@/lib/design/girders/lrfr";
 import { rateSteelGirder } from "@/lib/design/girders/lrfr-steel";
 import { steelGirderInputs } from "@/lib/design/girders/steel";
 import { rateSlabBridge } from "@/lib/design/slabs/lrfr-slab";
@@ -316,7 +316,9 @@ export async function bridgeRatings(bridgeId: string): Promise<BridgeRating[]> {
         q = rateSlabBridge(si, { ...LRFR_DEFAULTS, ...(si.rating ?? {}), on: true }) as LrfrResult;
       } else {
         const gi = girderInputs(d.inputs);
-        q = rateGirder(gi, designGirder(gi), { ...LRFR_DEFAULTS, ...(gi.rating ?? {}), on: true });
+        // With a rating's dead loads (CDOT BRM 15-2, 1.1 and Table 1-1).
+        const rd = ratingDesign(gi);
+        q = rateGirder(rd.inputs, rd.design, { ...LRFR_DEFAULTS, ...(gi.rating ?? {}), on: true });
       }
       return [{ id: d.id, target: l.target, name: d.name, tool, rating: { settings: q.settings, factors: q.factors, hl93: q.hl93, ratings: q.ratings, posting: q.posting, needsPosting: q.needsPosting, color: q.color } }];
     } catch (e) {

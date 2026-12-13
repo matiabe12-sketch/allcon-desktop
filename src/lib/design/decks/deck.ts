@@ -1,3 +1,4 @@
+import { shrinkageFy } from "../bar-yield";
 import { BARS, DesignError, flexure, type Bars, type Check } from "../walls/cip";
 import { railDef, railOnDeck, type RailKey, type RailSteel, type TestLevel } from "./rails";
 
@@ -325,7 +326,7 @@ export function designDeck(entered: DeckInputs) {
 
   // --- longitudinal bars ---------------------------------------------------------------------------------
   const area = (b: Bars) => (BARS[b.bar].area * 12) / b.spacing;
-  const tempRequired = (1.3 * W * 12 * i.t) / (2 * (W * 12 + i.t) * i.fy); // AASHTO Eq. 5.10.6-1
+  const tempRequired = (1.3 * W * 12 * i.t) / (2 * (W * 12 + i.t) * shrinkageFy(i.fy)); // AASHTO Eq. 5.10.6-1
   const topLong = area(i.topLong);
   add({ id: "long-temp", name: "Top longitudinal: shrinkage and temperature steel", demand: Math.max(tempRequired, 0.11), capacity: topLong, unit: "in²/ft", ok: topLong >= Math.max(tempRequired, 0.11) && topLong <= 0.6, ref: "AASHTO 5.10.6" });
   const Se = i.S - i.flange / 12; // effective span (9.7.2.3), between flanges
@@ -338,7 +339,7 @@ export function designDeck(entered: DeckInputs) {
   if (sw && sw.depth > 0) {
     const sb = sw.bars ?? SIDEWALK_BARS;
     const bS = sw.width * 12;
-    const req = Math.min(0.6, Math.max(0.11, (1.3 * bS * sw.depth) / (2 * (bS + sw.depth) * i.fy)));
+    const req = Math.min(0.6, Math.max(0.11, (1.3 * bS * sw.depth) / (2 * (bS + sw.depth) * shrinkageFy(i.fy))));
     add({ id: "sidewalk-temp", name: `Sidewalk: shrinkage and temperature bars each way, #${sb.bar} at ${sb.spacing} in`, demand: req, capacity: area(sb), unit: "in²/ft", ref: "AASHTO 5.10.6" });
     add({ id: "sidewalk-temp-s", name: "Sidewalk: bar spacing ≤ 3h and 18 in", demand: sb.spacing, capacity: Math.min(3 * sw.depth, 18), unit: "in", ref: "AASHTO 5.10.6" });
   }

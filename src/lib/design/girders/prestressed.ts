@@ -68,6 +68,11 @@ export type GirderInputs = {
   sacrificial: number; // in, wearing surface cast with the deck (left out of the section)
   haunch: number; // in, at the girder's centerline (a load; in the section only if chosen)
   haunchInSection: boolean;
+  /** Internal (a rating's): the haunch counted in the composite section, in, whatever haunchInSection says; the
+   * haunch's weight stays `haunch`'s (CDOT BRM 9A: the haunch used for the section properties, the rest as load). */
+  haunchSection?: number;
+  /** Internal (a rating's): the stirrups averaged over the length the shear crack crosses (MBE Eq. 6A.5.8-1). */
+  stirrupsAveraged?: boolean;
   /**
    * The haunch as given; worked out by CDOT BDM 5.5.2.1 from the camber (then `haunch` is a first guess);
    * or "supports": `haunchSupport` is the haunch at the bearings and the dead load takes the weighted haunch
@@ -155,6 +160,13 @@ export type GirderInputs = {
   extraSpans: ExtraSpan[];
   tContinuity: number; // days, the girders' age when continuity is made (the diaphragms cast)
   pierBearingOffset: number; // ft, a pier's centerline to the bearings' centerline (the continuous beam spans pier to pier)
+  /**
+   * Where the negative moment over a pier is taken (CDOT BDM 5.5.1.7, the face of support): the pier's centerline (the
+   * typical CDOT pin detail, a single line of dowels between the diaphragm and the cap), or the bearings' centerline
+   * (an integral pier cap or diaphragm, whose face is at or past the bearings). Unset: the pier's centerline by CDOT's
+   * criteria, the bearings' otherwise. A rating takes the pier's centerline whichever is chosen (CDOT BRM 9A-2 IV).
+   */
+  negMomentAt?: "pier" | "bearing";
   restraintMoments: "all" | "positive" | "none"; // the creep and shrinkage restraint moments (5.12.3.3): all, only positive ones, or none
   pierBars: PierBars; // the deck's longitudinal bars over the piers
   connection: {
@@ -231,8 +243,44 @@ export const HAUL_TRUCKS: { name: string; truck: HaulTruck }[] = [
 
 /** A span after the first: its length, and its own strands (null: the same as span 1). */
 export type ExtraSpan = { L: number; strands: StrandRow[] | null; harped: HarpedStrands | null };
-/** Longitudinal deck bars over the piers: top and bottom mats, with clear covers (top from the deck's top as cast). */
-export type PierBars = { topBar: number; topSpacing: number; botBar: number; botSpacing: number; coverTop: number; coverBottom: number };
+/**
+ * Longitudinal deck bars over the piers, with clear covers (top from the deck's top as cast). The top layer is the bars
+ * added over the pier (topBar) and, where they run through and are counted, the deck's continuous top bars bundled with
+ * them (contBar at contSpacing; CDOT BDM 5.5.1.7). A bottom mat spacing of 0 is no bottom mat.
+ */
+export type PierBars = {
+  topBar: number;
+  topSpacing: number;
+  botBar: number;
+  botSpacing: number;
+  coverTop: number;
+  coverBottom: number;
+  contBar?: number;
+  contSpacing?: number;
+  /** Where the bars added over the pier end, ft from the pier's centerline: alternate bars reach `shortLength` on one
+   * side and `longLength` on the other (staggered), so half end at each. Left out: the bars are counted wherever the
+   * moment is negative. */
+  shortLength?: number;
+  longLength?: number;
+  /** The deck bars' yield strength, ksi, where it isn't the girder bars' (stainless or high-strength deck bars; up to 100 ksi, AASHTO 5.4.3.1). */
+  fy?: number;
+};
+
+/** The yield strength of the deck's bars over the piers, ksi: their own where given (not over 100, AASHTO 5.4.3.1). */
+export const pierBarFy = (i: Pick<GirderInputs, "fy" | "pierBars">) => (i.pierBars.fy! > 0 ? Math.min(100, i.pierBars.fy!) : i.fy);
+
+/** The tension development length of a deck bar, ft: the basic length of AASHTO 5.10.8.2.1a, 2.4 db fy / √f′c. */
+export const pierBarDevelopment = (dia: number, fy: number, fcDeck: number) => (2.4 * dia * fy) / Math.sqrt(fcDeck) / 12;
+
+/**
+ * The share of the bars added over a pier that counts at a section dp ft from the pier's centerline: each half (the
+ * staggered sets) in proportion to the length from the section to its end over the development length (5.10.8.2.1).
+ */
+export function pierBarShare(b: Pick<PierBars, "shortLength" | "longLength">, dp: number, ld: number) {
+  if (!(b.shortLength! > 0) || !(b.longLength! > 0)) return 1;
+  const f = (end: number) => Math.min(1, Math.max(0, (end - dp) / ld));
+  return 0.5 * f(Math.min(b.shortLength!, b.longLength!)) + 0.5 * f(Math.max(b.shortLength!, b.longLength!));
+}
 
 /** The defaults: an AASHTO-PCI BT-72, 120 ft span, six girders at 8 ft. */
 export const GIRDER_DEFAULTS: GirderInputs = {
@@ -481,6 +529,18 @@ export type DistFactors = {
 /** The deck's edge to the roadway's: the barrier's width and a sidewalk's inside it. */
 export const curbOffset = (i: Pick<GirderInputs, "barrierWidth" | "sidewalk">) => i.barrierWidth + (i.sidewalk?.width ?? 0);
 
+/** The roadway's width, curb to curb, ft: the deck less the barriers and the sidewalks, on each side as they are. */
+export const roadwayWidth = (i: Pick<GirderInputs, "nGirders" | "S" | "overhang" | "barrierWidth" | "sidewalk">) =>
+  Math.max(0, (i.nGirders - 1) * i.S + 2 * i.overhang - 2 * curbOffset(i) - (i.sidewalk?.left ?? 0) - (i.sidewalk?.right ?? 0));
+
+/**
+ * The shear resistance of a station at another loading (kip): MCFT resistance goes with the moment and shear it is
+ * worked out for (AASHTO 5.7.3.4.2; MBE 6A.5.8), so a rating takes each vehicle's own. Kept beside the stations, which
+ * stay plain data: side is the flexural tension side the design check found, at(Mu, Vu) takes kip·ft and kip.
+ */
+const SHEAR_RESISTANCE = new WeakMap<object, { side: "positive" | "negative"; at: (Mu: number, Vu: number) => number }>();
+export const shearResistanceOf = (st: object) => SHEAR_RESISTANCE.get(st);
+
 export function leverRuleAll(nGirders: number, S: number, overhang: number, barrierWidth: number, exterior: boolean) {
   const z = Array.from({ length: nGirders }, (_, k) => (k - (nGirders - 1) / 2) * S);
   const target = exterior ? 0 : Math.floor((nGirders - 1) / 2);
@@ -609,7 +669,7 @@ export function distributionFactors(i: GirderInputs, g: SectionProps, ts: number
   const { S, L, nGirders } = i;
   const eg = deckCg - g.yb; // in
   const Kg = n * (g.I + g.A * eg ** 2); // in⁴, 4.6.2.2.1-1
-  const roadway = (nGirders - 1) * S + 2 * i.overhang - 2 * curbOffset(i);
+  const roadway = roadwayWidth(i);
   const lanes = Math.max(1, Math.floor(roadway / 12)); // 3.6.1.1.1
   if (i.distribution === "lever-rule") {
     const lv = leverRuleAll(nGirders, S, i.overhang, curbOffset(i), exterior);
@@ -722,7 +782,7 @@ export type Composite = {
 
 function composite(i: GirderInputs, shape: GirderShape, g: SectionProps, beff: number, n: number): Composite {
   const ts = i.deckT - i.sacrificial;
-  const hh = i.haunchInSection ? i.haunch : 0;
+  const hh = i.haunchSection ?? (i.haunchInSection ? i.haunch : 0);
   const H = shape.depth;
   const parts = [
     { A: g.A, y: g.yb, I: g.I },
@@ -820,12 +880,14 @@ export type Station = {
   Mdc2: number;
   Mdw: number;
   Mll: number; // with IM and the distribution factor
+  /** The pedestrians' part of Mll, Vll and the negative Mll (3.6.1.6): a rating leaves it out (MBE 6A.2.3.4). */
+  pl?: { M: number; V: number; Mneg: number };
   Vdc: number;
   Vdw: number;
   Vll: number;
   // stresses (ksi, compression +)
   release: { top: number; bot: number; psTop: number; psBot: number }; // with self-weight; prestress alone
-  service: { topPerm: number; topTotal: number; deckPerm: number; deckTotal: number; botIII: number; botDL: number; botPerm?: number; botTotal?: number; fss?: number };
+  service: { /** Prestress and the loads on the girder alone, at its top and bottom (compression +), ksi. */ topPre: number; botPre: number; topPerm: number; topTotal: number; deckPerm: number; deckTotal: number; botIII: number; botDL: number; botPerm?: number; botTotal?: number; fss?: number };
   /** CDOT (BDM 3.6): Strength II from the permit vehicle or EV3, the larger (with the distribution factors). Mu and Vu above are the larger of Strength I and II. */
   strengthII?: { vehicle: string; Mll: number; Vll: number; Mu: number; Vu: number; MllNeg: number; MuNeg: number };
   strengthIIGoverns?: boolean;
@@ -834,12 +896,20 @@ export type Station = {
   phiMn: number;
   Mcr: number;
   Vu: number;
+  /** On a continuous beam: the factored moment that comes with the largest shear (kip·ft, signed), which sets the
+   * flexural tension side for the shear's strain (MBE 6A.5.8, AASHTO 5.7.3.4.2). */
+  MuV?: number;
   phiVn?: number;
   shear?: ShearResult;
   longitudinal?: { demand: number; capacity: number; side: "bottom" | "top" }; // kip, 5.7.3.5-1
   pier?: boolean; // the girder's end over a pier (continuous)
-  /** Continuous spans: the negative moment side (composite loads at their continuous values, kip·ft). */
-  negative?: { Mdc2: number; Mdw: number; Mr: number; Mll: number; df: number; governs: string; Mu: number; inRegion: boolean };
+  /**
+   * Continuous spans: the negative moment side (composite loads at their continuous values, kip·ft). At a girder's
+   * end over a pier it is taken at the pier's centerline or the bearings' (negMomentAt). pl: the pedestrians' part of Mll.
+   */
+  negative?: NegativeSide;
+  /** At a girder's end over a pier: the same at the pier's centerline, where a rating takes it (CDOT BRM 9A-2 IV). */
+  negativePier?: NegativeSide;
   /** Fatigue I (5.5.3.1): the fatigue truck's moment with its distribution factor (no IM), and the compression it gives with half the permanent stresses, ksi. */
   fatigue: { Mfat: number; top: number; MfatNeg?: number; bot?: number };
   /** Principal tension in the web at Service III (5.9.2.3.3), where it applies: the largest over the web's elevations. */
@@ -851,11 +921,27 @@ export type Station = {
 
 export type PrincipalTension = { ft: number; y: number; where: string; fpcx: number; tau: number; V: number; Vp: number; Q: number; bw: number };
 
-export type ShearResult = { dv: number; bv: number; es: number; beta: number; theta: number; Vc: number; Vs: number; Vp: number; Vn: number; Vmax: number; phiV: number; Av: number; s: number; Avmin: number; smax: number; needsAv: boolean; vu: number; interface: { vui: number; Vui: number; Vni: number; phiVni: number; Avf: number; Avfmin: number; needsMin: boolean } };
+export type ShearResult = { dv: number; bv: number; es: number; beta: number; theta: number; Vc: number; Vs: number; Vp: number; Vn: number; Vmax: number; phiV: number; Av: number; s: number; /** in²/in, the stirrups' area per length in Vs (averaged over the crack in a rating). */ AvS: number; /** ft, dv·cot θ. */ crack: number; Avmin: number; smax: number; needsAv: boolean; vu: number; interface: { vui: number; Vui: number; Vni: number; phiVni: number; Avf: number; Avfmin: number; needsMin: boolean } };
 
 export type GirderResult = ReturnType<typeof designGirderLine>;
 
 /** A span of a continuous bridge, as its girder line sees it. */
+export type NegativeSide = {
+  Mdc2: number;
+  Mdw: number;
+  Mr: number;
+  Mll: number;
+  df: number;
+  governs: string;
+  Mu: number;
+  inRegion: boolean;
+  pl?: number;
+  /** Where the pier bars' lengths are given: the share of them developed here, and the resistance with it (kip·ft; the
+   * second with the top layer alone, as a rating takes it). */
+  bars?: number;
+  phiMn?: number;
+  phiMnTop?: number;
+};
 type SpanContext = {
   index: number; // the span, from 0
   n: number; // spans in the bridge
@@ -907,6 +993,8 @@ function designGirderLine(i: GirderInputs, exterior: boolean, ctx: SpanContext |
   const dfNegR = ctx && ctx.contRight ? dfAtPier(ctx.spans[ctx.index + 1]) : df;
   const dfNegAt = (x: number) => (x < i.L / 2 ? dfNegL : dfNegR);
   const cdot = isCdot(i);
+  // Over a pier: the pier's centerline (CDOT BDM 5.5.1.7, the typical pin detail) or the bearings' centerline.
+  const negAtPier = (i.negMomentAt ?? (cdot ? "pier" : "bearing")) === "pier";
   let simple: ContinuousBeam | null = null;
   const simpleBeam = () => (simple ??= continuousBeam([i.L]));
 
@@ -956,7 +1044,7 @@ function designGirderLine(i: GirderInputs, exterior: boolean, ctx: SpanContext |
   const wBarrier = i.barriersOnExterior ? (exterior ? i.barrierWeight : 0) : (2 * i.barrierWeight) / i.nGirders;
   const wDC2 = wBarrier + i.otherDC2 + (i.sidewalk?.dc ?? 0);
   const wPL = i.sidewalk?.pl ?? 0; // pedestrians (3.6.1.6), with the vehicles
-  const roadway = (i.nGirders - 1) * i.S + 2 * i.overhang - 2 * curbOffset(i);
+  const roadway = roadwayWidth(i);
   const wDW = ((i.fws / 1000) * roadway) / i.nGirders;
   const diaphragmAt = Array.from({ length: i.diaphragms }, (_, k) => ((k + 1) * i.L) / (i.diaphragms + 1));
   const Pdia = exterior ? i.diaphragmWeight / 2 : i.diaphragmWeight; // diaphragms on one side of an exterior girder
@@ -1042,8 +1130,39 @@ function designGirderLine(i: GirderInputs, exterior: boolean, ctx: SpanContext |
   const harp = groups.find((k) => k.kind === "harped");
   if (harp) addBoth(i.harped.harpPoint * Lg - i.endDist, "Harp point");
   for (const L of [...new Set(groups.filter((k) => k.kind === "debonded").map((k) => k.bondFrom))]) addBoth(L + lt - i.endDist, `Debonded strands transferred (${L} ft)`);
+  // Where the stirrups change (5.7.3.3): the first point of each zone, with that zone's stirrups (stirrupsAt).
+  {
+    let acc = 0;
+    i.stirrups.slice(0, -1).forEach((z, k) => {
+      acc += z.length;
+      const next = i.stirrups[k + 1];
+      if (zoneAv(next) / next.spacing < zoneAv(z) / z.spacing - 1e-9) addBoth(acc, `Stirrups change to ${zoneCallout(next)}`);
+    });
+  }
+  // Where the bars added over a pier end (staggered): a point at each end, measured from the pier's centerline.
+  const barEnds = i.pierBars.shortLength! > 0 && i.pierBars.longLength! > 0 ? [Math.min(i.pierBars.shortLength!, i.pierBars.longLength!), Math.max(i.pierBars.shortLength!, i.pierBars.longLength!)] : [];
+  if (ctx && full)
+    barEnds.forEach((d, k) => {
+      const label = k === 0 ? "Alternate pier bars end" : "Pier bars end";
+      if (ctx.contLeft) addX(d - ctx.shift, label);
+      if (ctx.contRight) addX(ctx.La - ctx.shift - d, `${label} (right end)`);
+    });
   xs.sort((a, b) => a.x - b.x);
   const neg = full ? negativeSection(i, shape, comp, Ec) : null;
+  // The same with the top layer alone, as a rating takes it (CDOT BRM 9A-2 IV).
+  const negTop = neg && neg.layers.bottom ? negativeSection(i, shape, comp, Ec, true) : neg;
+  // The resistance where only part of the pier's bars is developed (their lengths given), by the share, cached.
+  const negShare = new Map<number, { phiMn: number; phiMnTop: number }>();
+  const negAtShare = (share: number) => {
+    const key = Math.round(share * 1000);
+    let c = negShare.get(key);
+    if (!c) {
+      const a = negativeSection(i, shape, comp, Ec, false, key / 1000);
+      c = { phiMn: a.phiMn, phiMnTop: a.layers.bottom ? negativeSection(i, shape, comp, Ec, true, key / 1000).phiMn : a.phiMn };
+      negShare.set(key, c);
+    }
+    return c;
+  };
 
   const fr = 0.24 * sqrt(i.fc); // 5.4.2.6
   // Principal tension in the web applies to pretensioned girders with f′c over 10 ksi (5.9.2.3.3).
@@ -1087,9 +1206,15 @@ function designGirderLine(i: GirderInputs, exterior: boolean, ctx: SpanContext |
     let Mll = 0;
     let Vll = 0;
     let negative: Station["negative"];
+    let negPier: Station["negative"];
+    // Where on the girder each is taken: over a pier, past its bearing to the pier's centerline (the beam's support).
+    const xPier = ctx && pier ? (x < i.L / 2 ? 0 : ctx.La) - ctx.shift : x;
+    const xNeg = pier && negAtPier ? xPier : x;
     let Vr = 0;
     let MrPos = 0;
     let MrNeg = 0;
+    // The factored moment that comes with the largest shear on the continuous beam (kip·ft, signed); null on a simple span.
+    let MuWithV: number | null = null;
     // The fatigue truck (3.6.1.4.1), per lane without IM.
     let fatPos = 0;
     let fatNeg = 0;
@@ -1113,10 +1238,21 @@ function designGirderLine(i: GirderInputs, exterior: boolean, ctx: SpanContext |
       const Mr = c.restraint.left * (1 - X / c.La) + c.restraint.right * (X / c.La);
       Vr = (c.restraint.right - c.restraint.left) / c.La;
       const dfN = dfNegAt(x);
-      // The negative moment side: the composite section's loads, at their continuous values.
-      negative = { Mdc2: McDC2, Mdw: McDW, Mr: Math.min(0, Mr), Mll: env.Mneg * dfN.moment, df: dfN.moment, governs: env.negGoverns, Mu: 0, inRegion: u.M < 0 };
+      // The negative moment side: the composite section's loads, at their continuous values, at a point of the beam.
+      const negOn = (xv: number): NegativeSide => {
+        const uv = c.unit(xv);
+        const ev = c.live(xv);
+        const Xv = xv + c.shift;
+        const Mrv = c.restraint.left * (1 - Xv / c.La) + c.restraint.right * (Xv / c.La);
+        return { Mdc2: wDC2 * uv.M, Mdw: wDW * uv.M, Mr: Math.min(0, Mrv), Mll: ev.Mneg * dfN.moment, df: dfN.moment, governs: ev.negGoverns, Mu: 0, inRegion: uv.M < 0 };
+      };
+      negative = negOn(xNeg);
+      if (pier) negPier = xNeg === xPier ? negative : negOn(xPier);
+      if (xNeg !== x) fatNeg = c.live(xNeg).fatNeg;
       Mll = env.Mpos * df.moment;
       Vll = env.V * df.shear;
+      // With the shear's own combination (1.25 DC, 1.5 DW, 1.75 LL) and the lanes that give the shear.
+      MuWithV = i.eta * (1.25 * (Mg + Mdeck + McDC2) + 1.5 * McDW + Mr + 1.75 * env.Mv * df.shear);
       Mdc2 = McDC2;
       Mdw = McDW;
       Vdc2 = wDC2 * u.V;
@@ -1140,6 +1276,7 @@ function designGirderLine(i: GirderInputs, exterior: boolean, ctx: SpanContext |
       }
     }
     // Pedestrians on the sidewalks (3.6.1.6): with the vehicles at their factors, without IM or a distribution factor.
+    let pl: Station["pl"];
     if (wPL > 0) {
       const ps = uniform(wPL, i.L, x);
       const pc = full ? { M: wPL * ctx!.unit(x).M, V: wPL * ctx!.unit(x).V } : null;
@@ -1147,7 +1284,16 @@ function designGirderLine(i: GirderInputs, exterior: boolean, ctx: SpanContext |
       const p = pc ? (ctx!.simpleToo ? { M: Math.max(pc.M, ps.M), V: Math.max(Math.abs(pc.V), Math.abs(ps.V)) } : pc) : ps;
       Mll += Math.max(0, p.M);
       Vll += Math.abs(p.V);
-      if (negative) negative.Mll += Math.min(0, p.M);
+      // The negative side: the continuous beam's, where each negative moment is taken.
+      const hog = (n: Station["negative"], xv: number) => {
+        if (!n) return 0;
+        n.pl = Math.min(0, wPL * ctx!.unit(xv).M);
+        n.Mll += n.pl;
+        return n.pl;
+      };
+      const plNeg = hog(negative, xNeg);
+      if (negPier && negPier !== negative) hog(negPier, xPier);
+      pl = { M: Math.max(0, p.M), V: Math.abs(p.V), Mneg: plNeg };
     }
     const Vdc = uniform(wg, i.L, x).V + Vdeck + Vdc2;
 
@@ -1177,6 +1323,8 @@ function designGirderLine(i: GirderInputs, exterior: boolean, ctx: SpanContext |
       tgAt = { Mt: Mt / 12, pos: p, neg: q, top: 0.5 * Math.max(0, p.top, q.top), deck: 0.5 * Math.max(0, p.deck, q.deck), bot: 0.5 * Math.min(0, p.bot, q.bot) };
     }
     const service = {
+      topPre: pre.top + Mnc / g.St,
+      botPre: pre.bot - Mnc / g.Sb,
       topPerm: pre.top + Mnc / g.St + Mc / comp.Stc,
       topTotal: pre.top + Mnc / g.St + (Mc + ML) / comp.Stc + (tgAt?.top ?? 0),
       deckPerm: (nDeck * Mc) / comp.Std,
@@ -1212,21 +1360,40 @@ function designGirderLine(i: GirderInputs, exterior: boolean, ctx: SpanContext |
     // Fatigue I (T. 3.4.1-1, γ = 1.75; IM 15%, T. 3.6.2.1-1) with half the permanent stresses (T. 5.9.2.3.2a-1).
     const MfatP = fatPos * df.fatigue;
     const fatigue: Station["fatigue"] = { Mfat: MfatP, top: 0.5 * service.topPerm + (1.75 * 1.15 * MfatP * 12) / comp.Stc };
-    const st: Station = { x, label, pier, transfer, Mg, Mdeck, Mdc2, Mdw, Mll, Vdc, Vdw, Vll, release, service, Mu, phiMn, Mcr, Vu, fatigue, strengthII, strengthIIGoverns: !!strengthII && (strengthII.Mu > MuI || strengthII.Vu > VuI), ...(tgAt ? { tg: tgAt } : {}) };
+    const st: Station = { x, label, pier, transfer, Mg, Mdeck, Mdc2, Mdw, Mll, ...(pl ? { pl } : {}), Vdc, Vdw, Vll, release, service, Mu, phiMn, Mcr, Vu, fatigue, strengthII, strengthIIGoverns: !!strengthII && (strengthII.Mu > MuI || strengthII.Vu > VuI), ...(tgAt ? { tg: tgAt } : {}) };
     if (negative) {
       // Negative moment: the deck's bars in tension, the girder's bottom in compression.
-      const negDead = down(Mg, 1.25, 0.9) + down(Mdeck, 1.25, 0.9) + down(negative.Mdc2, 1.25, 0.9) + down(negative.Mdw, 1.5, 0.65) + negative.Mr;
-      negative.Mu = Math.min(0, i.eta * (negDead + 1.75 * negative.Mll));
-      if (strengthII && ii) {
-        strengthII.MllNeg = ii.Mneg * dfNegAt(x).moment;
-        strengthII.MuNeg = Math.min(0, i.eta * (negDead + CDOT.gammaStrengthII * strengthII.MllNeg));
-        if (strengthII.MuNeg < negative.Mu) {
-          negative.Mu = strengthII.MuNeg;
-          negative.governs = `${ii.name}, Strength II (CDOT BDM 3.6)`;
+      const factored = (n: NegativeSide, xv: number) => {
+        const negDead = down(Mg, 1.25, 0.9) + down(Mdeck, 1.25, 0.9) + down(n.Mdc2, 1.25, 0.9) + down(n.Mdw, 1.5, 0.65) + n.Mr;
+        n.Mu = Math.min(0, i.eta * (negDead + 1.75 * n.Mll));
+        if (barEnds.length && neg && ctx) {
+          // From the nearer pier's centerline: the bars still developed here.
+          const X = xv + ctx.shift;
+          const dp = Math.min(ctx.contLeft ? Math.abs(X) : Infinity, ctx.contRight ? Math.abs(ctx.La - X) : Infinity);
+          n.bars = pierBarShare(i.pierBars, dp, pierBarDevelopment(BARS[i.pierBars.topBar].dia, pierBarFy(i), i.fcDeck));
+          const c = negAtShare(n.bars);
+          n.phiMn = c.phiMn;
+          n.phiMnTop = c.phiMnTop;
         }
+        if (!ii) return null;
+        const e = xv === x ? ii : ctx!.strengthII!(xv);
+        const MllNeg = e.Mneg * dfNegAt(x).moment;
+        const MuNeg = Math.min(0, i.eta * (negDead + CDOT.gammaStrengthII * MllNeg));
+        if (MuNeg < n.Mu) {
+          n.Mu = MuNeg;
+          n.governs = e.name + ", Strength II (CDOT BDM 3.6)";
+        }
+        return { MllNeg, MuNeg };
+      };
+      const two = factored(negative, xNeg);
+      if (strengthII && two) {
+        strengthII.MllNeg = two.MllNeg;
+        strengthII.MuNeg = two.MuNeg;
       }
+      if (negPier && negPier !== negative) factored(negPier, xPier);
       const Mcn = (negative.Mdc2 + negative.Mdw + negative.Mr) * 12;
       st.negative = negative;
+      if (negPier) st.negativePier = negPier;
       st.service.botPerm = pre.bot - Mnc / g.Sb - Mcn / comp.Sbc;
       // The temperature gradient at γTG 0.50 (3.12.3): its compression at the bottom where it adds, and its hogging
       // restraint (the negative gradient's, where the positive's sags) on the deck's bars.
@@ -1241,8 +1408,11 @@ function designGirderLine(i: GirderInputs, exterior: boolean, ctx: SpanContext |
       st.fatigue.bot = 0.5 * st.service.botPerm + (1.75 * 1.15 * -MfatN * 12) / comp.Sbc;
     }
     const shearHere = full ? Math.min(x, i.L - x) >= xCrit - 1e-9 : x >= xCrit - 1e-9;
-    if (shearHere && negative?.inRegion && negative.Mu < 0) {
-      // In the negative moment region: shear with the deck's bars on the flexural tension side.
+    if (MuWithV !== null) st.MuV = MuWithV;
+    if (shearHere && negative?.inRegion && negative.Mu < 0 && (MuWithV ?? -1) < 0) {
+      // In the negative moment region, where the moment that comes with the shear is negative too (the shear's
+      // resistance goes with its corresponding moment, MBE 6A.5.8): the deck's bars on the flexural tension side, and
+      // the negative moment envelope for Mu (not less than the corresponding moment).
       const Vp = prestress(xe, fpe).Vp;
       const phiV = xe <= lastDebond + 1e-9 || Lg - xe <= lastDebond + 1e-9 ? 0.85 : 0.9;
       const nf = neg!.flex;
@@ -1251,7 +1421,12 @@ function designGirderLine(i: GirderInputs, exterior: boolean, ctx: SpanContext |
       const cot = 1 / Math.tan(rad(st.shear.theta));
       const Vs = Math.min(st.shear.Vs, Vu / phiV);
       const demand = (-negative.Mu * 12) / (st.shear.dv * nf.phi) + Math.max(0, Math.abs(Vu / phiV - Vp) - 0.5 * Vs) * cot;
-      st.longitudinal = { demand, capacity: neg!.As * i.fy, side: "top" };
+      st.longitudinal = { demand, capacity: neg!.As * neg!.fy, side: "top" };
+      {
+        const nfx = nf;
+        const ps = { Apt: 0, Aptfpo: 0, Vp, phiV, de: nf.dp, As: neg!.As, Act: neg!.Act };
+        SHEAR_RESISTANCE.set(st, { side: "negative", at: (M, V) => phiV * shearAt(i, shape, comp, nfx, Math.abs(M), V, x, Ec, ps).Vn });
+      }
     } else if (shearHere) {
       const Vp = prestress(xe, fpe).Vp;
       const phiV = xe <= lastDebond + 1e-9 || Lg - xe <= lastDebond + 1e-9 ? 0.85 : 0.9;
@@ -1268,6 +1443,7 @@ function designGirderLine(i: GirderInputs, exterior: boolean, ctx: SpanContext |
       const de = Tt > 0 ? tens.reduce((s, m) => s + fT(m) * (comp.h - m.y), 0) / Tt : flex.dp;
       st.shear = shearAt(i, shape, comp, flex, Mu, Vu, x, Ec, { Apt, Aptfpo, Vp, phiV, de });
       st.phiVn = phiV * st.shear.Vn;
+      SHEAR_RESISTANCE.set(st, { side: "positive", at: (M, V) => phiV * shearAt(i, shape, comp, flex, Math.max(0, M), V, x, Ec, { Apt, Aptfpo, Vp, phiV, de }).Vn });
       // Longitudinal reinforcement, 5.7.3.5-1: the tension side's strands (as developed here) and bars.
       const fpsHere = flex.fpsRaw;
       const As = i.bottomBars.count * (BARS[i.bottomBars.bar]?.area ?? 0);
@@ -1544,15 +1720,17 @@ function designGirderLine(i: GirderInputs, exterior: boolean, ctx: SpanContext |
     const bt = worst(withBot, (s) => s.service.botTotal!);
     add({ id: "svc-bot-total", name: "Service I: compression, all loads (girder bottom)", demand: bt.service.botTotal!, capacity: 0.6 * i.fc, unit: "ksi", ref: "T. 5.9.2.3.2a-1, φw = 1.0", note: atS(bt) });
     if (negSt.length) {
-      const nf = worst(negSt, (s) => -s.negative!.Mu);
-      add({ id: "neg-flexure", name: `${strengthName}: negative moment (deck bars)`, demand: -nf.negative!.Mu, capacity: neg.phiMn, unit: "kip·ft", ref: "5.6.3.2, 5.12.3.3", note: `${atS(nf)}; LL: ${nf.negative!.governs}; the girder's f′c in compression` });
+      // Where the bars' lengths are given, each point against the bars developed there.
+      const capAt = (s: Station) => s.negative!.phiMn ?? neg.phiMn;
+      const nf = barEnds.length ? worst(negSt, (s) => -s.negative!.Mu / Math.max(capAt(s), 1e-9)) : worst(negSt, (s) => -s.negative!.Mu);
+      add({ id: "neg-flexure", name: `${strengthName}: negative moment (deck bars)`, demand: -nf.negative!.Mu, capacity: capAt(nf), unit: "kip·ft", ref: "5.6.3.2, 5.12.3.3", note: `${atS(nf)}; LL: ${nf.negative!.governs}; the girder's f′c in compression` });
       add({ id: "neg-min-reinf", name: "Minimum reinforcement over the pier: φMn ≥ min(Mcr, 1.33 Mu)", demand: Math.min(neg.Mcr, -1.33 * nf.negative!.Mu), capacity: neg.phiMn, unit: "kip·ft", ref: "5.6.3.3", note: `γ1 = 1.6, γ3 = 0.67; Mcr = ${neg.Mcr.toFixed(0)} kip·ft` });
     }
     const withFss = stations.filter((s) => (s.service.fss ?? 0) > 0);
     if (withFss.length) {
       const cs = worst(withFss, (s) => s.service.fss!);
       const cc = neg.crackControl(cs.service.fss!);
-      add({ id: "crack-control", name: "Crack control: top bar spacing over the pier", demand: i.pierBars.topSpacing, capacity: cc.smax, unit: "in", ref: "5.6.7", note: `${atS(cs)}; fss = ${cc.fss.toFixed(1)} ksi, βs = ${cc.betaS.toFixed(2)}, γe = ${cc.gammaE}` });
+      add({ id: "crack-control", name: "Crack control: top bar spacing over the pier", demand: neg.sTop, capacity: cc.smax, unit: "in", ref: "5.6.7", note: `${atS(cs)}; fss = ${cc.fss.toFixed(1)} ksi, βs = ${cc.betaS.toFixed(2)}, γe = ${cc.gammaE}` });
     }
   }
 
@@ -1740,6 +1918,8 @@ function designGirderLine(i: GirderInputs, exterior: boolean, ctx: SpanContext |
     restraintLoads,
     pierRight,
     negativeSection: neg,
+    negativeSectionTop: negTop,
+    negAtPier: full ? negAtPier : null,
     dfNeg: full ? { left: dfNegL, right: dfNegR } : null,
     endMoments,
     exterior,
@@ -2000,19 +2180,37 @@ export type PierResult = {
   checks: Check[];
 };
 
-/** The composite section over a pier: the deck's bars in tension, the girder's bottom in compression (its f′c, C5.12.3.3). */
-function negativeSection(i: GirderInputs, shape: GirderShape, comp: Composite, Ec: number) {
+/**
+ * The composite section over a pier: the deck's bars in tension, the girder's bottom in compression (its f′c, C5.12.3.3).
+ * The top layer is the bars added over the pier and the deck's continuous top bars bundled with them, where counted
+ * (CDOT BDM 5.5.1.7). The bottom mat is left out where there is none (a spacing of 0), where partial-depth precast deck
+ * panels are permitted under CDOT's criteria (BDM 5.5.1.7), and with topOnly, as a rating takes the section (CDOT BRM
+ * 9A-2 IV: the primary negative moment reinforcement and only the top layer of the slab's distribution reinforcement).
+ */
+function negativeSection(i: GirderInputs, shape: GirderShape, comp: Composite, Ec: number, topOnly = false, share = 1) {
   const b = i.pierBars;
   const H = shape.depth;
   const top = BARS[b.topBar];
-  const bot = BARS[b.botBar];
-  if (!top || !bot || !(b.topSpacing > 0) || !(b.botSpacing > 0)) throw new DesignError("The deck's bars over the piers need a size and a spacing.");
-  const mats = [
-    { As: (top.area * comp.beff) / b.topSpacing, y: comp.h + i.sacrificial - b.coverTop - top.dia / 2 },
-    { As: (bot.area * comp.beff) / b.botSpacing, y: H + comp.hh + b.coverBottom + bot.dia / 2 },
-  ];
+  if (!top || !(b.topSpacing > 0)) throw new DesignError("The deck's bars over the piers need a size and a spacing.");
+  const contOn = (b.contSpacing ?? 0) > 0;
+  const cont = contOn ? BARS[b.contBar ?? 0] : null;
+  if (contOn && !cont) throw new DesignError("The deck's continuous top bars over the piers need a size.");
+  const botOn = b.botSpacing > 0;
+  if (botOn && !BARS[b.botBar]) throw new DesignError("The deck's bottom mat over the piers needs a size.");
+  const bot = botOn && !topOnly && !(isCdot(i) && i.deckPanels) ? BARS[b.botBar] : null;
+  const yTop = (dia: number) => comp.h + i.sacrificial - b.coverTop - dia / 2;
+  const layers = {
+    top: { As: (share * top.area * comp.beff) / b.topSpacing, y: yTop(top.dia) },
+    cont: cont ? { As: (cont.area * comp.beff) / b.contSpacing!, y: yTop(cont.dia) } : null,
+    bottom: bot ? { As: (bot.area * comp.beff) / b.botSpacing, y: H + comp.hh + b.coverBottom + bot.dia / 2 } : null,
+  };
+  const mats = [layers.top, ...(layers.cont ? [layers.cont] : []), ...(layers.bottom ? [layers.bottom] : [])];
   if (mats.some((m) => m.y <= H + comp.hh || m.y >= comp.h + i.sacrificial)) throw new DesignError("The deck's bars over the piers don't fit in the deck with those covers.");
-  const As = mats[0].As + mats[1].As;
+  const As = mats.reduce((s, m) => s + m.As, 0);
+  // The top layer's bar spacing for crack control: the continuous bars bundled with the pier's (CDOT BDM 5.5.1.7).
+  const sTop = cont ? Math.min(b.topSpacing, b.contSpacing!) : b.topSpacing;
+  /** Why a bottom mat that was entered isn't in the section. */
+  const bottomOut = botOn && !bot ? (topOnly ? "rating" : "panels") : null;
   const b1 = beta1(i.fc);
   const a1 = alpha1(i.fc);
   const width = (y: number) => (y <= H ? widthAt(shape.profile, y) : y <= H + comp.hh ? shape.topWidth : comp.beff * comp.n);
@@ -2030,7 +2228,8 @@ function negativeSection(i: GirderInputs, shape: GirderShape, comp: Composite, E
     }
     return { C, y: C > 0 ? Cy / C : 0 };
   };
-  const forces = (c: number) => mats.map((m) => m.As * Math.max(-i.fy, Math.min(i.fy, (ES * 0.003 * (m.y - c)) / c)));
+  const fyB = pierBarFy(i);
+  const forces = (c: number) => mats.map((m) => m.As * Math.max(-fyB, Math.min(fyB, (ES * 0.003 * (m.y - c)) / c)));
   let lo = 1e-6;
   let hi = comp.h;
   for (let it = 0; it < 80; it++) {
@@ -2043,9 +2242,13 @@ function negativeSection(i: GirderInputs, shape: GirderShape, comp: Composite, E
   const F = forces(c);
   const T = F.filter((f) => f > 0).reduce((s, f) => s + f, 0);
   const Mn = F.reduce((s, f, k) => s + f * (mats[k].y - blk.y), 0) / 12; // kip·ft
-  const dt = mats[0].y;
+  const dt = Math.max(...mats.map((m) => m.y)); // the extreme tension bars
   const et = (0.003 * (dt - c)) / c;
-  const phi = et >= 0.005 ? 0.9 : et <= 0.002 ? 0.75 : 0.75 + (0.15 * (et - 0.002)) / 0.003; // 5.5.4.2, nonprestressed
+  // 5.5.4.2 with the strain limits of 5.6.2.1: compression-controlled fy/Es (0.002 up to 60 ksi, 0.004 at 100),
+  // tension-controlled 0.005 up to 75 ksi and 0.008 at 100, between in proportion.
+  const ecl = fyB <= 60 ? 0.002 : Math.min(0.004, 0.002 + (0.002 * (fyB - 60)) / 40);
+  const etl = fyB <= 75 ? 0.005 : 0.005 + (0.003 * (fyB - 75)) / 25;
+  const phi = et >= etl ? 0.9 : et <= ecl ? 0.75 : 0.75 + (0.15 * (et - ecl)) / (etl - ecl); // nonprestressed
   const de = T > 0 ? F.reduce((s, f, k) => s + Math.max(0, f) * mats[k].y, 0) / T : dt;
   const flex: Flexure = { c, a: b1 * c, fps: 0, fpsRaw: 0, T, Mn, dp: de, dt, arm: T > 0 ? (Mn * 12) / T : de - blk.y, et, phi, rect: true };
   // Concrete on the flexural tension side (the top half) for 5.7.3.4.2 when εs < 0.
@@ -2081,17 +2284,17 @@ function negativeSection(i: GirderInputs, shape: GirderShape, comp: Composite, E
     const y = ((k + 0.5) / 400) * ccr;
     Icr += width(y) * (ccr - y) ** 2 * (ccr / 400);
   }
-  const steelStress = (Ms: number) => (Ms > 0 ? (nS * Ms * 12 * (mats[0].y - ccr)) / Icr : 0);
-  // Crack control, 5.6.7-1 (Class 1 exposure, or Class 2 where severe).
+  const steelStress = (Ms: number) => (Ms > 0 ? (nS * Ms * 12 * (dt - ccr)) / Icr : 0);
+  // Crack control, 5.6.7-1 (Class 1 exposure, or Class 2 where severe): dc to the pier bars' center (the larger of a bundle).
   const dc = b.coverTop + top.dia / 2;
   const hTotal = comp.h + i.sacrificial;
   const betaS = 1 + dc / (0.7 * (hTotal - dc));
   const gammaE = i.exposure === "severe" ? 0.75 : 1.0;
   const crackControl = (fss: number) => {
-    const f = Math.min(fss, 0.6 * i.fy);
+    const f = Math.min(fss, 0.6 * fyB);
     return { fss, betaS, gammaE, dc, smax: f > 0 ? (700 * gammaE) / (betaS * f) - 2 * dc : Infinity };
   };
-  return { mats, As, flex, Mn, phi, phiMn: phi * Mn, c, Act, Mcr, frDeck, nS, ccr, Icr, steelStress, crackControl };
+  return { mats, layers, sTop, bottomOut, As, fy: fyB, flex, Mn, phi, phiMn: phi * Mn, c, Act, Mcr, frDeck, nS, ccr, Icr, dt, steelStress, crackControl };
 }
 
 /** The positive moment connection at a pier: bars from the girders' bottoms into the diaphragm, the deck in compression. */
@@ -2320,7 +2523,7 @@ function liveLoadDeflection(i: GirderInputs, EIc: number, lanes: number) {
 }
 
 /** The tension force in a girder's tensile zone, from a linear stress (for bonded bars at release). */
-function tensionForce(p: Profile, H: number, fTop: number, fBot: number) {
+export function tensionForce(p: Profile, H: number, fTop: number, fBot: number) {
   let F = 0;
   const steps = 400;
   for (let k = 0; k < steps; k++) {
@@ -2337,7 +2540,8 @@ function stirrupsAt(i: GirderInputs, x: number) {
   for (let k = 0; k < i.stirrups.length; k++) {
     const z = i.stirrups[k];
     const last = k === i.stirrups.length - 1;
-    if (last || fromEnd <= acc + z.length) return z;
+    // At a zone's end the next zone's stirrups: the first point they cover.
+    if (last || fromEnd < acc + z.length - 1e-9) return z;
     acc += z.length;
   }
   return i.stirrups[i.stirrups.length - 1];
@@ -2377,7 +2581,20 @@ function shearAt(i: GirderInputs, shape: GirderShape, comp: Composite, flex: Fle
   const beta = Av >= Avmin ? 4.8 / (1 + 750 * es) : ((4.8 / (1 + 750 * es)) * 51) / (39 + sxe); // 5.7.3.4.2-1, -2
   const theta = 29 + 3500 * es; // 5.7.3.4.2-3
   const Vc = 0.0316 * beta * sqrtFc * bv * dv; // 5.7.3.3-3
-  const Vs = (Av * i.fy * dv) / Math.tan(rad(theta)) / s; // 5.7.3.3-4, α = 90°
+  // The stirrups' area per length: the zone's at this point, or (a rating's, MBE Eq. 6A.5.8-1) the average over the
+  // failure plane, dv·cot θ long and centred on this point, where it crosses stirrup zones.
+  let AvS = Av / s;
+  const crack = dv / Math.tan(rad(theta)) / 12; // ft
+  if (i.stirrupsAveraged) {
+    const n = 60;
+    let sum = 0;
+    for (let k = 0; k < n; k++) {
+      const zk = stirrupsAt(i, Math.min(i.L, Math.max(0, x - crack / 2 + ((k + 0.5) / n) * crack)));
+      sum += zoneAv(zk) / zk.spacing;
+    }
+    AvS = sum / n;
+  }
+  const Vs = (AvS * i.fy * dv) / Math.tan(rad(theta)); // 5.7.3.3-4, α = 90°
   const Vmax = 0.25 * i.fc * bv * dv + Vp; // 5.7.3.3-2
   const Vn = Math.min(Vc + Vs + Vp, Vmax); // 5.7.3.3-1
   const needsAv = Vu > 0.5 * phiV * (Vc + Vp); // 5.7.2.3
@@ -2393,7 +2610,7 @@ function shearAt(i: GirderInputs, shape: GirderShape, comp: Composite, flex: Fle
   const Vni = Math.min(0.28 * Acv + 1.0 * Avf * i.fy, 0.3 * fcMin * Acv, 1.8 * Acv); // 5.7.4.3-1..-3, Pc = 0
   const needsMin = vui >= 0.21;
   const Avfmin = (0.05 * Acv) / i.fy; // 5.7.4.2-1
-  return { dv, bv, es, beta, theta, Vc, Vs, Vp, Vn, Vmax, phiV, Av, s, Avmin, smax, needsAv, vu, interface: { vui, Vui, Vni, phiVni: 0.9 * Vni, Avf, Avfmin, needsMin } };
+  return { dv, bv, es, beta, theta, Vc, Vs, Vp, Vn, Vmax, phiV, Av, s, AvS, crack, Avmin, smax, needsAv, vu, interface: { vui, Vui, Vni, phiVni: 0.9 * Vni, Avf, Avfmin, needsMin } };
 }
 
 /** Checks of an input against a fixed limit (jacking at 0.75 fpu, CDOT's f′ci and f′c caps, the confinement
@@ -2427,8 +2644,14 @@ export function criteriaInputs(i: GirderInputs): GirderInputs {
   return { ...i, humidity: 55, wc, wci: plainUnitWeight(i.fci), wcLoad: Math.max(i.wcLoad ?? 0, 0.155, wc + 0.005), wcDeck, wcDeckLoad: Math.max(i.wcDeckLoad ?? 0, wcDeck + 0.005) };
 }
 
-export function designGirder(entered: GirderInputs) {
-  const i = criteriaInputs(entered);
+/**
+ * The girder check. `deadLoads` sets the unit weights the girders' and the deck's weights are taken with, in place
+ * of the criteria's (a rating's: CDOT BRM Table 1-1); the moduli keep their own unit weights. Its `haunchOf` gives
+ * a girder line's haunch (span from 0, exterior or interior) where it isn't to be worked out again: a rating keeps
+ * the design's haunch, which is the bridge's geometry, whatever its own dead loads would make of the camber.
+ */
+export function designGirder(entered: GirderInputs, deadLoads?: { wcLoad: number; wcDeckLoad: number; haunchOf?: (span: number, exterior: boolean) => number | undefined; sectionHaunchOf?: (span: number, exterior: boolean) => number | undefined; stirrupsAveraged?: boolean }) {
+  const i = deadLoads ? { ...criteriaInputs(entered), wcLoad: deadLoads.wcLoad, wcDeckLoad: deadLoads.wcDeckLoad, ...(deadLoads.stirrupsAveraged ? { stirrupsAveraged: true } : {}) } : criteriaInputs(entered);
   if (i.L <= 0) throw new DesignError("The span needs a length.");
   if (i.S <= 0 || i.nGirders < 2) throw new DesignError("The bridge needs at least two girders and a spacing.");
   if (i.deckT - i.sacrificial <= 0) throw new DesignError("The deck needs a structural thickness.");
@@ -2441,7 +2664,11 @@ export function designGirder(entered: GirderInputs) {
   // haunch's own weight: repeated until it settles (to 0.005 in). A computed support haunch goes in ¼ in
   // steps, so it can flip between two of them (the heavier load wanting the smaller); then the larger is
   // kept, the conservative one, and only the load is settled.
-  const solve = (si: GirderInputs, ext: boolean, ctx?: SpanContext) => {
+  const solve = (entered1: GirderInputs, ext: boolean, ctx?: SpanContext) => {
+    const sec = deadLoads?.sectionHaunchOf?.(ctx?.index ?? 0, ext);
+    const si = sec !== undefined ? { ...entered1, haunchSection: sec } : entered1;
+    const kept = deadLoads?.haunchOf?.(ctx?.index ?? 0, ext);
+    if (kept !== undefined) return designGirderLine({ ...si, haunch: kept }, ext, ctx);
     let r = designGirderLine(si, ext, ctx);
     if (si.haunchMode !== "computed" && si.haunchMode !== "supports") return r;
     let h = si.haunch;

@@ -1,3 +1,4 @@
+import { strainLimits } from "../bar-yield";
 import { bar } from "../stm/aashto";
 import { DesignError } from "../walls/cip";
 
@@ -153,8 +154,10 @@ export function columnSection(s: SectionInputs) {
   const beta1 = Math.min(0.85, Math.max(0.65, 0.85 - 0.05 * (s.fc - 4))); // 5.6.2.2
   const P0 = 0.85 * s.fc * (Ag - Ast) + s.fy * Ast; // Eq. 5.6.4.5-2 (kc = 0.85, f'c ≤ 10 ksi)
   const k = s.transverse === "spiral" ? 0.85 : 0.8; // Eqs. 5.6.4.4-2, -3
-  const ecl = Math.min(0.002, s.fy / ES); // 5.6.2.1: compression-controlled strain limit (0.002 for fy 60)
-  const etl = 0.005;
+  // 5.6.2.1: the strain limits for the bars' yield (fy / Es below 60 ksi; 0.002 and 0.005 at 60; 0.004 and 0.008 at 100).
+  const lim = strainLimits(s.fy);
+  const ecl = s.fy < 60 ? Math.min(0.002, s.fy / ES) : lim.ecl;
+  const etl = lim.etl;
   const phiOf = (et: number) => Math.min(0.9, Math.max(0.75, 0.75 + (0.15 * (et - ecl)) / (etl - ecl))); // 5.5.4.2
   const corners = outline(geo, 96);
 

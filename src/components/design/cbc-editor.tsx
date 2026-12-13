@@ -250,7 +250,7 @@ export function CbcEditor({ design, projects }: { design: { id: string; name: st
                 <ChecksTable checks={r.checks} groupOf={checkGroup} />
                 <WingwallResults walls={inputs.wingwalls ?? []} />
                 <TakeoffPanel kind="box-culvert" design={design} inputs={inputs} ok={r.checks.every((c) => c.advisory || c.ok)} onSettings={(t) => setInputs((s) => ({ ...s, takeoff: t }))} />
-                {rating && <LrfrResults rating={rating} note="Every station of the box rated in flexure (each face) and shear, against each Strength I combination's permanent loads as designed (DC, EV, EH, LS, water), with the vehicles moved across the top through the fill. CDOT's culvert factors (BRM 1.3 M): HL-93 1.75 inventory and 1.35 operating with m = 1.2; legal loads 2.0 and permits 1.4 at every traffic level, one lane with m = 1.0 (the ADTT and MBE edition settings don't apply). The service limit states aren't rated (BRM 1.3 P)." />}
+                {rating && <LrfrResults rating={rating} note="Every station of the box rated in flexure (each face) and shear, against each Strength I combination's permanent loads (DC with the concrete at 150 pcf, BRM 15-2 and Table 1-1; EV, EH, LS and water as designed), with the vehicles moved across the top through the fill. CDOT's culvert factors (BRM 1.3 M): HL-93 1.75 inventory and 1.35 operating with m = 1.2; legal loads 2.0 and permits 1.4 at every traffic level, one lane with m = 1.0 (the ADTT and MBE edition settings don't apply). The service limit states aren't rated (BRM 1.3 P)." />}
                 <Working r={r} />
               </>
             )

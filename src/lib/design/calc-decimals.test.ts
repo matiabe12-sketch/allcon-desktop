@@ -34,6 +34,14 @@ it("writes numbers to three decimals at most, small ones in powers of ten", () =
 
 const PACKAGES: [string, () => Line[]][] = [
   ["LRFD girder check", () => girderCalcLines(girderInputs({}), "Test")],
+  [
+    "LRFD girder check, CDOT: two spans with deck panels, the pier's bars bundled with the deck's, and the load rating",
+    () => girderCalcLines(girderInputs({ criteria: "cdot", tContinuity: 90, deckPanels: true, pierBearingOffset: 1, extraSpans: [{ L: 120 }], pierBars: { topBar: 8, topSpacing: 6, contBar: 4, contSpacing: 6, botBar: 5, botSpacing: 0, coverTop: 2.625, coverBottom: 1 }, rating: { on: true } }), "Test"),
+  ],
+  [
+    "LRFD girder check: two spans, three layers over the pier, the rating reduced for the minimum reinforcement, a sidewalk",
+    () => girderCalcLines(girderInputs({ restraintMoments: "none", negMomentAt: "pier", pierBearingOffset: 1, extraSpans: [{ L: 120 }], sidewalk: { width: 0, dc: 0.2, pl: 0.15 }, pierBars: { topBar: 5, topSpacing: 7, contBar: 4, contSpacing: 12, botBar: 5, botSpacing: 6, coverTop: 2.5, coverBottom: 1 }, rating: { on: true } }), "Test"),
+  ],
   ["CIP cantilever wall", () => cipCalcLines(cipInputs({}), "Test")],
   ["CIP cantilever wall, IRC/IBC ASD", () => cipAsdCalcLines(cipInputs({ asd: true, asdSurcharge: 0.1, strut: true }), "Test")],
   ["U-shaped stairwell, IRC/IBC ASD", () => cipAsdUCalcLines(cipInputs({ asd: true, asdLayout: "u", asdSurcharge: 0.1, Df: 3, uProp: true, uStairs: 0.8 }), "Test")],

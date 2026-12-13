@@ -1,5 +1,5 @@
 import { continuousBeam } from "../girders/continuous";
-import { LRFR_DEFAULTS, vehicleGamma, ratingFactors, ratingVehicles, summarizeRatings, truncate, type LrfrSettings, type RatingAt, type VehicleRating } from "../girders/lrfr";
+import { BRM_DEAD, LRFR_DEFAULTS, vehicleGamma, ratingFactors, ratingVehicles, summarizeRatings, truncate, type LrfrSettings, type RatingAt, type VehicleRating } from "../girders/lrfr";
 import { designSlabBridge, type SlabBridgeInputs } from "./slab-bridge";
 
 // Load and Resistance Factor Rating of a cast-in-place slab bridge (MBE 6A.5 with the CDOT Bridge Rating Manual), from the
@@ -8,7 +8,17 @@ import { designSlabBridge, type SlabBridgeInputs } from "./slab-bridge";
 // isn't rated; the service limit states aren't rated for reinforced concrete (BRM 1.3 P for legal and permit loads). The
 // other vehicles take HL-93's strip, scaled by their effect over HL-93's on the same beam. kip, ft.
 
-export function rateSlabBridge(i: SlabBridgeInputs, settings: LrfrSettings = { ...LRFR_DEFAULTS, ...(i.rating ?? {}), on: true }) {
+/**
+ * The slab bridge's inputs with the dead loads of a rating (CDOT BRM 15-2, 1.1 and Table 1-1): cast-in-place concrete
+ * at 150 pcf, and a wearing surface lighter than 3 in of asphalt at 146.667 pcf (a bare deck included) taken as that.
+ */
+export function slabRatingInputs(i: SlabBridgeInputs): SlabBridgeInputs {
+  const low = i.gammaWS * i.wearing < BRM_DEAD.minAsphalt * (BRM_DEAD.asphaltPcf / 1000) - 1e-3;
+  return { ...i, gammaCLoad: BRM_DEAD.castInPlace, ...(low ? { wearing: BRM_DEAD.minAsphalt, gammaWS: BRM_DEAD.asphaltPcf / 1000 } : {}) };
+}
+
+export function rateSlabBridge(entered: SlabBridgeInputs, settings: LrfrSettings = { ...LRFR_DEFAULTS, ...(entered.rating ?? {}), on: true }) {
+  const i = slabRatingInputs(entered);
   const s = settings;
   const f = ratingFactors(s);
   const r = designSlabBridge(i);

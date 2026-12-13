@@ -59,6 +59,8 @@ export type SteelGirderInputs = {
   haunchTo: "web" | "flange";
   fcDeck: number; // ksi
   wcDeck: number; // kcf
+  /** kcf, the deck's weight where it isn't wcDeck (which sets Ec): a rating's, CDOT BRM Table 1-1. */
+  wcDeckLoad?: number;
   n: number; // modular ratio; 0 to compute it from the deck's modulus (5.4.2.4)
   bars: { pct: number; top: number; topCover: number; bottomCover: number; fy: number }; // % of the deck's area in the effective width; the top layer's share; centroids from the deck's top and bottom (in)
   // Steel
@@ -441,7 +443,7 @@ export function designSteelGirder(i: SteelGirderInputs) {
   const dc1Deck =
     L.mode === "entered"
       ? L.dc1
-      : (i.deckT / 12) * deckWidth * i.wcDeck / i.nGirders + ((i.haunch / 12) * (avgTop / 12) * i.wcDeck) + ((L.sip / 1000) * Math.max(0, i.S - avgTop / 12) * (i.nGirders - 1)) / i.nGirders + L.misc / 1000 + L.otherDC1;
+      : (i.deckT / 12) * deckWidth * (i.wcDeckLoad ?? i.wcDeck) / i.nGirders + ((i.haunch / 12) * (avgTop / 12) * (i.wcDeckLoad ?? i.wcDeck)) + ((L.sip / 1000) * Math.max(0, i.S - avgTop / 12) * (i.nGirders - 1)) / i.nGirders + L.misc / 1000 + L.otherDC1;
   const dc2 = L.mode === "entered" ? L.dc2 : (2 * L.barrierWeight) / i.nGirders + L.otherDC2 + (L.sidewalk?.dc ?? 0);
   const pl = L.mode === "entered" ? 0 : (L.sidewalk?.pl ?? 0); // pedestrians (3.6.1.6), with the vehicles
   const dw = L.mode === "entered" ? L.dw : ((L.fws / 1000) * roadway) / i.nGirders;
@@ -649,13 +651,13 @@ export function designSteelGirder(i: SteelGirderInputs) {
     const ys = geo.ys;
     // The girders' line loads (klf), each girder's share by the lever rule.
     const entered = L.mode === "entered";
-    const deckShare = entered ? [] : leverStrip(ys, (i.deckT / 12) * i.wcDeck, -halfDeck, halfDeck);
+    const deckShare = entered ? [] : leverStrip(ys, (i.deckT / 12) * (i.wcDeckLoad ?? i.wcDeck), -halfDeck, halfDeck);
     const sipShare = ys.map((_, j) => (entered ? 0 : ((j > 0 ? 1 : 0) + (j < ys.length - 1 ? 1 : 0)) * 0.5 * (L.sip / 1000) * Math.max(0, i.S - avgTop / 12)));
     const edge = halfDeck - i.barrierWidth / 2;
     const barrierShare = entered ? [] : leverWeights(ys, -edge).map((v, j) => L.barrierWeight * (v + leverWeights(ys, edge)[j]));
     const fwsShare = entered ? [] : leverStrip(ys, L.fws / 1000, roadway[0], roadway[1]);
     const segOf = (X: number) => i.segments[segAt(Math.min(Math.max(X, 1e-6), total - 1e-6))];
-    const dc1Line = (j: number, X: number) => selfWeight(segOf(X)) + (entered ? L.dc1 : deckShare[j] + (i.haunch / 12) * (plates(segOf(X)).top.b / 12) * i.wcDeck + sipShare[j] + L.misc / 1000 + L.otherDC1);
+    const dc1Line = (j: number, X: number) => selfWeight(segOf(X)) + (entered ? L.dc1 : deckShare[j] + (i.haunch / 12) * (plates(segOf(X)).top.b / 12) * (i.wcDeckLoad ?? i.wcDeck) + sipShare[j] + L.misc / 1000 + L.otherDC1);
     const dc2Line = (j: number) => (entered ? L.dc2 : barrierShare[j] + L.otherDC2 + (L.sidewalk?.dc ?? 0));
     const dwLine = (j: number) => (entered ? L.dw : fwsShare[j]);
     const symmetric = !(i.radius > 0) && Math.abs(i.skew) < 1e-9;
@@ -946,7 +948,7 @@ export function designSteelGirder(i: SteelGirderInputs) {
   // --- The deck's pour sequence (6.10.3.4): each pour's wet concrete on the girder as it then is, steel where
   // the deck is still wet, short-term composite (n) where earlier pours have hardened (6.10.1.1.1d) ---
   const pours = [...i.pours].filter((q) => q.to > q.from).sort((a, b) => a.order - b.order);
-  const wetDeck = L.mode === "entered" ? dc1Deck : ((i.deckT / 12) * deckWidth * i.wcDeck) / i.nGirders + (i.haunch / 12) * (avgTop / 12) * i.wcDeck; // klf
+  const wetDeck = L.mode === "entered" ? dc1Deck : ((i.deckT / 12) * deckWidth * (i.wcDeckLoad ?? i.wcDeck)) / i.nGirders + (i.haunch / 12) * (avgTop / 12) * (i.wcDeckLoad ?? i.wcDeck); // klf
   const pourStages = pours.map((q, n) => {
     const hardened = (X: number) => pours.slice(0, n).some((h) => X >= h.from - 1e-9 && X <= h.to + 1e-9);
     const line = nonprismaticBeam(spans, (X: number) => (ES * prop(segAt(Math.min(Math.max(X, 1e-6), total - 1e-6)), hardened(X) ? "n" : "steel").I) / 144, 80, camberAt);

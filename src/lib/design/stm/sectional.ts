@@ -1,3 +1,4 @@
+import { phiForStrain } from "../bar-yield";
 import type { Check } from "../walls/cip";
 import { bar } from "./aashto";
 import { barsFit } from "./nodal-zones";
@@ -307,7 +308,7 @@ export function sectionalDesign(i: StmInputs, r: StmResult, o: { all?: boolean }
       const a = b1 * c;
       const Mn = (As * fy * (ds - a / 2)) / 12; // kip·ft
       const et = (0.003 * (ds - c)) / c;
-      const phiF = Math.max(0.75, Math.min(0.9, 0.75 + (0.15 * (et - 0.002)) / (0.005 - 0.002)));
+      const phiF = phiForStrain(et, fy);
       const Mu = Math.abs(M) * 1;
       const Vu = Math.abs(V);
       const Mcr = (0.67 * 1.6 * 0.24 * sq * (b * h * h) / 6) / 12; // 5.6.3.3, γ1 1.6, γ3 0.67, fr 0.24√f'c

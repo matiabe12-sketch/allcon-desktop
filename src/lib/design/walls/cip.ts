@@ -292,7 +292,10 @@ export function flexure(opts: { Mu: number; Ms: number; h: number; cover: number
   const c = (As * opts.fy) / (opts.beta1 * 0.85 * opts.fc * b);
   const a = opts.beta1 * c;
   const Mn = (As * opts.fy * (de - a / 2)) / 12;
-  const MR = opts.phiF * Mn;
+  // The resistance factor by the net tensile strain (5.5.4.2, with the strain limits of 5.6.2.1 for the bars' yield).
+  const et = c > 0 ? (0.003 * (de - c)) / c : Infinity;
+  const phi = phiForStrain(et, opts.fy, opts.phiF);
+  const MR = phi * Mn;
   // Minimum: MR at least the lesser of 1.33 Mu and Mcr (AASHTO 5.6.3.3), fr = 0.24 √f'c (5.4.2.6).
   const fr = 0.24 * Math.sqrt(opts.fc);
   const Sc = (b * opts.h ** 2) / 6;
@@ -307,13 +310,13 @@ export function flexure(opts: { Mu: number; Ms: number; h: number; cover: number
   const fss = Math.max((opts.Ms * 12) / (As * j * de), 1e-9);
   const gammaE = opts.exposure === 1 ? 1.0 : 0.75;
   const sMax = (700 * gammaE) / (betaS * fss) - 2 * dc;
-  return { de, As, c, a, Mn, MR, fr, Sc, Mcr, minRequired, rho, k, j, dc, betaS, fss, gammaE, sMax, dia, area };
+  return { de, As, c, a, Mn, MR, et, phi, fr, Sc, Mcr, minRequired, rho, k, j, dc, betaS, fss, gammaE, sMax, dia, area };
 }
 
 /** Shrinkage and temperature steel at each face (AASHTO 5.10.6). */
 function temperature(bars: Bars, thicknessIn: number, fy: number) {
   const provided = (BARS[bars.bar].area * 12) / bars.spacing;
-  const required = (1.3 * 12 * thicknessIn) / (2 * (12 + thicknessIn) * fy);
+  const required = (1.3 * 12 * thicknessIn) / (2 * (12 + thicknessIn) * shrinkageFy(fy));
   return { provided, required, ok: provided >= required && provided >= 0.11 && provided <= 0.6 };
 }
 
@@ -572,4 +575,5 @@ export function designCipWall(i: CipInputs) {
   };
 }
 
-export type CipResult = ReturnType<typeof designCipWall>;
+export type CipResult = ReturnType<typeof designCipWall>;import { phiForStrain, shrinkageFy } from "../bar-yield";
+

@@ -16,7 +16,8 @@ import { BRIDGE_DEFAULTS, BRIDGE_GIRDER_BASE, type BridgeInputs } from "./bridge
 // - Supports on the HCL: Abut 1 CL bearing 313+98.15; Pier 2 315+01.65, bearings 315+00.55 back and
 //   315+02.76 ahead; Abut 3 CL bearing 316+05.15. Integral abutments, the girders continuous at the pier.
 // - Six CBT 54 girders at 10.8 ft, at −30.25 … +23.75 ft from the HCL; deck edges at −34.0 and +27.5 ft;
-//   8 in deck, 4.5 in haunch at the bearings ("A" = 12.5 in), 3/4 in leveling pads, Type 10 MASH rails.
+//   8 in deck, 4.5 in haunch at the bearings ("A" = 12.5 in), 3/4 in leveling pads, Type 10 MASH rails; a 12'-6" sidewalk
+//   inside the north rail (46'-0" curb to curb).
 // - Pier 2 (sheet B17): a cap 67'-10¾" long and 4'-0" wide, 5 ft deep, 18 #11 top and bottom, on three
 //   columns at 30'-11⅜", 3'-0" from the cap's ends, the bottom of the columns at El. 6152 on drilled shafts.
 
@@ -52,6 +53,8 @@ export const I18BC: BridgeInputs = {
   leftEdge: 34 - 3.25,
   rightEdge: 27.5 + 3.25,
   barrierWidth: 1.5,
+  // B22 and the typical section: a 12'-6" sidewalk inside the north (left) rail, 9 in thick; 46'-0" curb to curb.
+  sidewalks: { left: 12.5, right: 0, depth: 9 },
   deckT: 8,
   sacrificial: 0,
   slabOffset: 12.5,
@@ -97,13 +100,19 @@ export const I18BC_GIRDER: GirderInputs = {
   extraSpans: [{ L: 100, strands: STRANDS, harped: HARPED }],
   // B20 and the sealed calcs: 10 strands extended 2'-0" past the end (1'-4" down, 8" bent), 2.25 in up.
   connection: { count: 0, bar: 6, y: 3, strands: { count: 10, length: 24, y: 2.25 } },
-  // The deck's negative moment bars over the pier (FOR tabulation: #9 at 6 in, 60 ft long), on the top mat.
-  pierBars: { ...BRIDGE_GIRDER_BASE.pierBars, topBar: 9, topSpacing: 6 },
+  // The deck's negative moment bars over the pier (FOR tabulation: #9 at 6 in, 60 ft long), bundled with the top
+  // mat's #4 at 6 in that runs through; 2 in clear to the #5 transverse bars above them. The bottom mat (#4 at 5 in
+  // between the girders) is the cast-in-place alternative's: deck panels are permitted, so it isn't counted (CDOT BDM
+  // 5.5.1.7).
+  pierBars: { topBar: 9, topSpacing: 6, contBar: 4, contSpacing: 6, shortLength: 20, longLength: 40, botBar: 4, botSpacing: 0, coverTop: 2.625, coverBottom: 1 },
+  // B19: the web stirrups are D20 wires, two legs (0.20 in² a leg; #4 may be used in lieu), at 4 spaces of 3 in, 6 of 4,
+  // 20 of 6, then 9 in. The #4 epoxy-coated bars bundled with them run the girder's full height (D + 4½ in) for the
+  // first 30 sets at each end (through the 6 in spacing); beyond those they are 2 ft long, in the top flange.
   stirrups: [
-    { length: 1, bar: 6, legs: 2, spacing: 3 },
-    { length: 2, bar: 6, legs: 2, spacing: 4 },
-    { length: 10, bar: 6, legs: 2, spacing: 6 },
-    { length: 0, bar: 6, legs: 2, spacing: 9 },
+    { length: 1, bar: 4, legs: 2, spacing: 3, bundle: { bars: 1, wire: 0.2 } },
+    { length: 2, bar: 4, legs: 2, spacing: 4, bundle: { bars: 1, wire: 0.2 } },
+    { length: 10, bar: 4, legs: 2, spacing: 6, bundle: { bars: 1, wire: 0.2 } },
+    { length: 0, bar: 4, legs: 2, spacing: 9 },
   ],
 };
 

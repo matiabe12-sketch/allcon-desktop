@@ -1,3 +1,4 @@
+import { shrinkageFy } from "../bar-yield";
 import { BARS, DesignError, flexure, type Bars, type Check } from "../walls/cip";
 import { axialResistance, fixityEmbedment, flexuralResistance, HP_SECTIONS, interaction, PHI_PILE } from "./hpile";
 import { analyzeLateral, type Layer } from "./lateral";
@@ -435,7 +436,7 @@ export function designPiles(i: PileInputs) {
     // Shrinkage and temperature steel each face (5.10.6): As ≥ 1.30 b h / (2 (b + h) fy), 0.11 to 0.60 in²/ft; spacing
     // at most 12 in (over 18 in thick). b the cap's least plan dimension, h its depth.
     const bLeast = Math.min(capB, capL) * 12;
-    const AsT = Math.min(0.6, Math.max(0.11, (1.3 * bLeast * i.capT) / (2 * (bLeast + i.capT) * i.fy)));
+    const AsT = Math.min(0.6, Math.max(0.11, (1.3 * bLeast * i.capT) / (2 * (bLeast + i.capT) * shrinkageFy(i.fy))));
     const asOf = (b: { bar: number; spacing: number }) => (BARS[b.bar].area * 12) / b.spacing;
     const sMaxT = i.capT > 18 ? 12 : Math.min(3 * i.capT, 18);
     add({ id: "cap-top-temp", name: "Cap, top mat: shrinkage and temperature steel each way", demand: AsT, capacity: Math.min(asOf(topB), asOf(topL)), unit: "in²/ft", ref: "AASHTO 5.10.6" });

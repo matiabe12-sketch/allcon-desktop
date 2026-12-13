@@ -110,6 +110,10 @@ export const I05VA_GIRDER: GirderInputs = {
   fc: 9.0,
   highStrengthApproved: true,
   deckPanels: true, // B02, B12–B13: precast concrete deck panels (CDOT's minimum haunches for panels) // the sealed plans specify 7.5 / 9.0 ksi: approved (BDM 5.3.1.2)
+  // B18 (Deck Reinforcing) and the quantities: #8 × 60'-0" at 6 in over each pier, bundled with the top mat's #4 at
+  // 6 in that runs full length; 2 in clear to the #5 transverse bars above them. No bottom mat over the precast panels
+  // (the three #4 in each overhang's bottom aren't counted).
+  pierBars: { topBar: 8, topSpacing: 6, contBar: 4, contSpacing: 6, shortLength: 22.5, longLength: 37.5, botBar: 4, botSpacing: 0, coverTop: 2.625, coverBottom: 1 },
   strandDia: 0.6,
   strands: S13,
   harped: H13,
@@ -121,13 +125,16 @@ export const I05VA_GIRDER: GirderInputs = {
   connection: { count: 0, bar: 6, y: 3, strands: { count: 8, length: 36, y: 2.25 } },
   // B15: #6 bars, 2 at each end (vertical legs D − 4 in).
   endBars: { count: 2, bar: 6 },
-  // B15: #4 hairpins and D20 wires bundled, two legs (0.40 in² a leg): 6 spaces at 3 in, 11 at 4, 11 at 6, 11 at 12, then 18.
+  // B15: the web stirrups are D20 wires, two legs (0.20 in² a leg; #4 may be used in lieu), at 6 spaces of 3 in, 11 of
+  // 4, 11 of 6, 11 of 12, then 18. The #4 epoxy-coated bars bundled with them run the girder's full height (D + 4½ in)
+  // for the first 20 sets at each end only (6 at 3, 11 at 4, 3 at 6); beyond those they are 2 ft long, in the top flange.
   stirrups: [
     { length: 1.5, bar: 4, legs: 2, spacing: 3, bundle: { bars: 1, wire: 0.2 } },
     { length: 44 / 12, bar: 4, legs: 2, spacing: 4, bundle: { bars: 1, wire: 0.2 } },
-    { length: 5.5, bar: 4, legs: 2, spacing: 6, bundle: { bars: 1, wire: 0.2 } },
-    { length: 11, bar: 4, legs: 2, spacing: 12, bundle: { bars: 1, wire: 0.2 } },
-    { length: 0, bar: 4, legs: 2, spacing: 18, bundle: { bars: 1, wire: 0.2 } },
+    { length: 1.5, bar: 4, legs: 2, spacing: 6, bundle: { bars: 1, wire: 0.2 } },
+    { length: 4, bar: 4, legs: 2, spacing: 6 },
+    { length: 11, bar: 4, legs: 2, spacing: 12 },
+    { length: 0, bar: 4, legs: 2, spacing: 18 },
   ],
 };
 

@@ -1,3 +1,4 @@
+import { shrinkageFy } from "../bar-yield";
 import { BARS, DesignError, flexure, type Bars, type Check } from "../walls/cip";
 import { continuousBeam } from "../girders/continuous";
 
@@ -23,6 +24,8 @@ export type SlabBridgeInputs = {
   fc: number; // ksi
   fy: number; // ksi
   gammaC: number; // kcf
+  /** kcf, the concrete's weight where it isn't gammaC (which sets Ec): a rating's, CDOT BRM Table 1-1. */
+  gammaCLoad?: number;
   coverTop: number; // in, clear
   coverBot: number; // in, clear
   exposure: 1 | 2;
@@ -111,7 +114,7 @@ export function designSlabBridge(i: SlabBridgeInputs) {
   // concrete and pedestrians in it (both the conservative side).
   const curbEdge = i.barrierWidth + Math.min(swL, swR);
   const swWide = Math.max(swL, swR);
-  const wSw = i.sidewalks ? (i.gammaC * i.sidewalks.depth) / 12 : 0; // ksf
+  const wSw = i.sidewalks ? ((i.gammaCLoad ?? i.gammaC) * i.sidewalks.depth) / 12 : 0; // ksf
   const ped = (w: number) => (w > 2 ? w : 0);
   const NL = Math.max(1, Math.floor(roadway / 12)); // 3.6.1.1.1
   const strip = (L: number) => {
@@ -126,7 +129,7 @@ export function designSlabBridge(i: SlabBridgeInputs) {
   const r = Math.min(1, 1.05 - 0.25 * Math.tan(rad)); // Eq. 4.6.2.3-3, on the longitudinal moments
 
   // --- dead loads per foot ---------------------------------------------------------------------------------------------
-  const wSlab = (i.gammaC * i.t) / 12; // klf/ft
+  const wSlab = ((i.gammaCLoad ?? i.gammaC) * i.t) / 12; // klf/ft
   const wDCint = wSlab + (2 * i.barrierWeight + wSw * (swL + swR)) / i.W; // the barriers and sidewalks spread over the width (interior strip)
   const wDW = (i.gammaWS * i.wearing * roadway) / (12 * i.W);
   const wPLint = (0.075 * (ped(swL) + ped(swR))) / i.W; // pedestrians spread over the width, ksf
@@ -251,7 +254,7 @@ export function designSlabBridge(i: SlabBridgeInputs) {
 
   // Shrinkage and temperature, top each way (5.10.6, Eq. 5.10.6-1 per face, 0.11 to 0.60 in²/ft).
   const b = i.W * 12;
-  const tempReq = Math.min(0.6, Math.max(0.11, (1.3 * b * i.t) / (2 * (b + i.t) * i.fy)));
+  const tempReq = Math.min(0.6, Math.max(0.11, (1.3 * b * i.t) / (2 * (b + i.t) * shrinkageFy(i.fy))));
   for (const [id, name, bb] of [["temp-trans", "Top transverse bars", i.topTrans], ["temp-long", "Top longitudinal bars where the main top bars aren't", i.topLong]] as [string, string, Bars][]) {
     add({ id, name: `${name}: shrinkage and temperature`, demand: tempReq, capacity: area(bb), unit: "in²/ft", ref: "AASHTO 5.10.6" });
     add({ id: `${id}-s`, name: `${name}: spacing ≤ 3h and 18 in`, demand: bb.spacing, capacity: Math.min(3 * i.t, 18), unit: "in", ref: "AASHTO 5.10.6" });

@@ -1,6 +1,7 @@
 import { isAdjacent } from "./sections";
 import { inputLabel } from "./from-plans";
 import type { Line } from "@/lib/calcs/library/templates";
+import { sumLines } from "@/lib/calcs/library/fit";
 import { cell, COLOR_NOTE, INPUT_COLOR, isInput, num } from "../calc-style";
 import type { Figure } from "../figures";
 import { BARS } from "../walls/cip";
@@ -237,13 +238,16 @@ export function girderCalcLines(entered: GirderInputs, title: string, figures?: 
     m(Mpl ? "M_{LL}\\coloneq g_M\\cdot\\left(\\left(1+I_M\\right)\\cdot\\max\\left(M_{tr},M_{td}\\right)+M_{ln}\\right)+M_{PL}=" : "M_{LL}\\coloneq g_M\\cdot\\left(\\left(1+I_M\\right)\\cdot\\max\\left(M_{tr},M_{td}\\right)+M_{ln}\\right)=", Mpl ? "LL + IM on this girder, and the pedestrians" : "LL + IM on this girder", "kip*ft");
   }
   m(`\\eta\\coloneq ${num(i.eta)}`, "AASHTO 1.3.2");
-  if (cont) m("M_u\\coloneq\\eta\\cdot\\left(1.25\\cdot\\left(M_g+M_{dk}+M_{DC2}\\right)+1.5\\cdot M_{DW}+1.75\\cdot M_{LL}+M_{CR}\\right)=", "Strength I, AASHTO T. 3.4.1-1, -3", "kip*ft");
-  else m("M_u\\coloneq\\eta\\cdot\\left(1.25\\cdot\\left(M_g+M_{dk}+M_{DC2}\\right)+1.5\\cdot M_{DW}+1.75\\cdot M_{LL}\\right)=", "Strength I, AASHTO T. 3.4.1-1", "kip*ft");
+  // With the restraint moment the sum is too long for the page: the dead loads on a line of their own.
+  if (cont) {
+    m("M_{uD}\\coloneq1.25\\cdot\\left(M_g+M_{dk}+M_{DC2}\\right)+1.5\\cdot M_{DW}=", "The dead loads, factored (AASHTO T. 3.4.1-2)", "kip*ft");
+    m("M_u\\coloneq\\eta\\cdot\\left(M_{uD}+1.75\\cdot M_{LL}+M_{CR}\\right)=", "Strength I, AASHTO T. 3.4.1-1, -3", "kip*ft");
+  } else m("M_u\\coloneq\\eta\\cdot\\left(1.25\\cdot\\left(M_g+M_{dk}+M_{DC2}\\right)+1.5\\cdot M_{DW}+1.75\\cdot M_{LL}\\right)=", "Strength I, AASHTO T. 3.4.1-1", "kip*ft");
   if (cdot && midStation.strengthII) {
     const s2 = midStation.strengthII;
     given(`M_{P1}\\coloneq ${num(s2.Mll / g.df.moment, 6)}${kft}`, `${s2.vehicle} per lane with IM 33%, by influence lines${cont ? " (the larger of continuous and, where a joint isn't fully effective, simple span)" : ""}; CDOT BDM 3.6`);
     m("M_{LLII}\\coloneq g_M\\cdot M_{P1}=", "Strength II vehicle on this girder, HL-93's distribution factor", "kip*ft");
-    m(`M_{uII}\\coloneq\\eta\\cdot\\left(1.25\\cdot\\left(M_g+M_{dk}+M_{DC2}\\right)+1.5\\cdot M_{DW}+1.35\\cdot M_{LLII}${cont ? "+M_{CR}" : ""}\\right)=`, "Strength II, AASHTO T. 3.4.1-1, γLL = 1.35", "kip*ft");
+    m(cont ? "M_{uII}\\coloneq\\eta\\cdot\\left(M_{uD}+1.35\\cdot M_{LLII}+M_{CR}\\right)=" : "M_{uII}\\coloneq\\eta\\cdot\\left(1.25\\cdot\\left(M_g+M_{dk}+M_{DC2}\\right)+1.5\\cdot M_{DW}+1.35\\cdot M_{LLII}\\right)=", "Strength II, AASHTO T. 3.4.1-1, γLL = 1.35", "kip*ft");
     m("M_u\\coloneq\\max\\left(M_u,M_{uII}\\right)=", "The larger of Strength I and II", "kip*ft");
   }
 
@@ -454,7 +458,7 @@ export function girderCalcLines(entered: GirderInputs, title: string, figures?: 
     m(`V_{uII}\\coloneq\\eta\\cdot\\left(1.25\\cdot V_{DC}+1.5\\cdot V_{DW}+1.35\\cdot V_{LLII}${cont ? "+V_{CR}" : ""}\\right)=`, "Strength II", "kip");
     m("V_u\\coloneq\\max\\left(V_u,V_{uII}\\right)=", "The larger of Strength I and II", "kip");
   }
-  if (negShear) text("A negative moment region over the pier: the deck's bars are the flexural tension side's reinforcement (AASHTO 5.7.3.4.2, 5.7.3.5).", "note");
+  if (negShear) text(`Tension side:- The moment that comes with this shear is negative (${num(shearStation.MuV ?? 0, 0)} kip·ft with 1.25 DC, 1.5 DW and 1.75 LL on the lanes that give the shear), so the deck's bars are the reinforcement on the flexural tension side (AASHTO 5.7.3.4.2, 5.7.3.5; MBE 6A.5.8).`, "note");
   given(`M_{us}\\coloneq ${num(negShear ? -shearStation.negative!.Mu : shearStation.Mu, 6)}${kft}`, negShear ? "Strength I negative moment there (its magnitude)" : "Strength I moment there");
   given(`V_p\\coloneq ${num(sh.Vp, 6)}\\mathrm{kip}`, sh.Vp > 0 ? "Harped strands' vertical component, at fpe" : "No harped strands here");
   given(`\\phi_v\\coloneq ${num(sh.phiV)}`, sh.phiV < 0.875 ? "Within the debonded region (AASHTO 5.5.4.2, 8th ed. on)" : "AASHTO 5.5.4.2");
@@ -659,7 +663,7 @@ export function girderCalcLines(entered: GirderInputs, title: string, figures?: 
     ...design.piers.flatMap((p) => (["interior", "exterior"] as const).map((side) => ({ title: `Pier ${p.index}, ${side} girders`, checks: p[side].checks.map((c) => ({ ...c, ref: /^\d|^T\./.test(c.ref) ? `AASHTO ${c.ref}` : c.ref })) }))),
   ];
   // The load rating (LRFR), when it's turned on.
-  if (entered.rating?.on) lines.push(...lrfrCalcLines(input, design));
+  if (entered.rating?.on) lines.push(...lrfrCalcLines(entered, design));
   lines.push(...checksSummary(summaryGroups));
   if (design.spans.some((s) => [s.interior, s.exterior].some((r) => r.checks.some((c) => c.advisory)))) text("Info:- lifting and hauling are the fabricator's design (CDOT BDM 5.5.1.8), shown for information.", "note");
   return lines;
@@ -710,20 +714,40 @@ function continuitySection(p: {
   const ng = gov.st.negative!;
   const b = i.pierBars;
   text(`Over pier ${gov.pr.index}, the governing pier: negative moment, Strength I (AASHTO 5.6.3, 5.12.3.3)`, "subheading");
+  text(
+    gov.line.negAtPier
+      ? `Section:- The negative moment is taken at the centerline of the pier${cdot ? ", the face of support for the typical CDOT pin detail, a single line of dowels between the pier diaphragm and the pier cap (CDOT BDM 5.5.1.7)" : ""}.`
+      : `Section:- The negative moment is taken at the centerline of the bearings${cdot ? ", for a pier cap or diaphragm made integral with the pier, whose face of support is at or beyond the bearings (CDOT BDM 5.5.1.7)" : ""}.`,
+  );
   given(`M_{DC2n}\\coloneq ${num(-ng.Mdc2, 6)}${kft}`, "Barriers and other DC on the continuous beam (magnitude)");
   given(`M_{DWn}\\coloneq ${num(-ng.Mdw, 6)}${kft}`, "Overlay (magnitude)");
   given(`M_{LLn}\\coloneq ${num(-ng.Mll, 6)}${kft}`, `LL + IM with the negative moment distribution factor ${num(ng.df, 4)}; ${ng.governs}`);
   given(`M_{CRn}\\coloneq ${num(-ng.Mr, 6)}${kft}`, "Negative restraint moment (magnitude, below), γ = 1.0");
   m("M_{un}\\coloneq\\eta\\cdot\\left(1.25\\cdot M_{DC2n}+1.5\\cdot M_{DWn}+1.75\\cdot M_{LLn}+M_{CRn}\\right)=", "Strength I, AASHTO T. 3.4.1-1, -3", "kip*ft");
-  m(`A_{s1}\\coloneq ${num(BARS[b.topBar].area)}\\mathrm{in}^{2}\\cdot\\frac{b_e}{${num(b.topSpacing)}\\mathrm{in}}=`, `Top mat, #${b.topBar} at ${b.topSpacing} in`, "in^2");
-  m(`A_{s2}\\coloneq ${num(BARS[b.botBar].area)}\\mathrm{in}^{2}\\cdot\\frac{b_e}{${num(b.botSpacing)}\\mathrm{in}}=`, `Bottom mat, #${b.botBar} at ${b.botSpacing} in`, "in^2");
-  given(`y_{s1}\\coloneq ${num(neg.mats[0].y, 6)}\\mathrm{in}`, `Above the girder's bottom: ${b.coverTop} in cover from the deck's top as cast`);
-  given(`y_{s2}\\coloneq ${num(neg.mats[1].y, 6)}\\mathrm{in}`, `${b.coverBottom} in cover from the deck's bottom`);
+  // The layers counted: the bars added over the pier, the deck's continuous top bars bundled with them, the bottom mat.
+  const lay = [
+    { A: "A_{s1}", y: "y_{s1}", bar: b.topBar, s: b.topSpacing, at: neg.layers.top.y, note: `${neg.layers.cont ? "Bars added over the pier" : "Top mat"}, #${b.topBar} at ${b.topSpacing} in`, yNote: `Above the girder's bottom: ${b.coverTop} in cover from the deck's top as cast` },
+    ...(neg.layers.cont ? [{ A: "A_{s3}", y: "y_{s3}", bar: b.contBar!, s: b.contSpacing!, at: neg.layers.cont.y, note: `The deck's continuous top bars, #${b.contBar} at ${b.contSpacing} in, bundled with them${cdot ? " (CDOT BDM 5.5.1.7)" : ""}`, yNote: "Under the same cover" }] : []),
+    ...(neg.layers.bottom ? [{ A: "A_{s2}", y: "y_{s2}", bar: b.botBar, s: b.botSpacing, at: neg.layers.bottom.y, note: `Bottom mat, #${b.botBar} at ${b.botSpacing} in`, yNote: `${b.coverBottom} in cover from the deck's bottom` }] : []),
+  ];
+  for (const l of lay) m(`${l.A}\\coloneq ${num(BARS[l.bar].area)}\\mathrm{in}^{2}\\cdot\\frac{b_e}{${num(l.s)}\\mathrm{in}}=`, l.note, "in^2");
+  if (neg.bottomOut === "panels") text("Bottom mat:- The deck's bottom mat is not counted, because partial-depth precast deck panels are permitted (CDOT BDM 5.5.1.7).");
+  else if (!neg.layers.bottom) text(`Bottom mat:- No bottom mat is counted.${cdot ? " Only the top longitudinal bars count toward the continuity reinforcement unless the plans prohibit stay-in-place deck forms (CDOT BDM 9.6.2)." : ""}`);
+  else if (cdot) text("Bottom mat:- The deck's bottom mat is counted, so the plans must prohibit stay-in-place deck forms (CDOT BDM 9.6.2).");
+  for (const l of lay) given(`${l.y}\\coloneq ${num(l.at, 6)}\\mathrm{in}`, l.yNote);
   text("The compression in the girder's bottom flange, with the girder's f′c (C5.12.3.3), by strain compatibility over its outline (AASHTO 5.6.2.2):", "note");
   given(`c_n\\coloneq ${num(neg.c, 6)}\\mathrm{in}`, "Neutral axis above the girder's bottom");
   given(`y_{Cn}\\coloneq ${num(neg.flex.dp - neg.flex.arm, 6)}\\mathrm{in}`, "The compression's centroid above the bottom (bars yielding)");
-  m("M_{nn}\\coloneq\\left(A_{s1}+A_{s2}\\right)\\cdot f_y\\cdot\\frac{A_{s1}\\cdot y_{s1}+A_{s2}\\cdot y_{s2}}{A_{s1}+A_{s2}}-\\left(A_{s1}+A_{s2}\\right)\\cdot f_y\\cdot y_{Cn}=", "Both mats yielding", "kip*ft");
-  m("\\varepsilon_{tn}\\coloneq0.003\\cdot\\frac{y_{s1}-c_n}{c_n}=", "Net tensile strain at the top mat");
+  lines.push(
+    ...sumLines(
+      "M",
+      "nn",
+      lay.map((l) => `${l.A}\\cdot\\left(${l.y}-y_{Cn}\\right)`),
+      { wrap: (inner, many) => (many ? `f_y\\cdot\\left(${inner}\\right)` : `f_y\\cdot ${inner}`), ref: lay.length > 1 ? "Every layer yielding" : "The bars yielding", unit: "kip*ft" },
+    ),
+  );
+  const extreme = lay.reduce((a, l) => (l.at > a.at ? l : a));
+  m(`\\varepsilon_{tn}\\coloneq0.003\\cdot\\frac{${extreme.y}-c_n}{c_n}=`, "Net tensile strain at the extreme tension bars");
   m("\\phi_n\\coloneq\\min\\left(0.9,\\max\\left(0.75,0.75+0.15\\cdot\\frac{\\varepsilon_{tn}-0.002}{0.005-0.002}\\right)\\right)=", "AASHTO 5.5.4.2, nonprestressed");
   m(ok("M_{un}", "\\phi_n\\cdot M_{nn}"), "AASHTO 5.6.3.2");
   m("f_{rd}\\coloneq0.24\\cdot\\sqrt{\\frac{f'_{cd}}{\\mathrm{ksi}}}\\cdot\\mathrm{ksi}=", "Deck, AASHTO 5.4.2.6", "ksi");
@@ -735,10 +759,10 @@ function continuitySection(p: {
     const fss = Number(/fss = ([\d.]+)/.exec(ccw.note ?? "")?.[1] ?? 0);
     text("Crack control in the deck over the pier (AASHTO 5.6.7), Service I: the bar stress from the cracked section, the bars transformed (n = Es/Ec), the girder's bottom in compression.", "note");
     given(`f_{ss}\\coloneq ${num(Math.min(fss, 0.6 * i.fy), 4)}\\mathrm{ksi}`, `Top mat, not more than 0.6 fy; ${ccw.note?.split(";")[0]}`);
-    m(`d_{cn}\\coloneq ${num(b.coverTop)}\\mathrm{in}+\\frac{${num(BARS[b.topBar].dia)}\\mathrm{in}}{2}=`, "To the top bars' center", "in");
+    m(`d_{cn}\\coloneq ${num(b.coverTop)}\\mathrm{in}+\\frac{${num(BARS[b.topBar].dia)}\\mathrm{in}}{2}=`, neg.layers.cont ? "To the center of the bars added over the pier, the larger of each bundle" : "To the top bars' center", "in");
     m("\\beta_s\\coloneq1+\\frac{d_{cn}}{0.7\\cdot\\left(h_c+t_{sac}-d_{cn}\\right)}=", "AASHTO 5.6.7");
     m(`s_{mx}\\coloneq\\frac{700\\cdot${i.exposure === "severe" ? "0.75" : "1.00"}\\frac{\\mathrm{kip}}{\\mathrm{in}}}{\\beta_s\\cdot f_{ss}}-2\\cdot d_{cn}=`, `AASHTO Eq. 5.6.7-1, γe = ${i.exposure === "severe" ? "0.75 (Class 2)" : "1.00 (Class 1)"}`, "in");
-    m(ok(`${num(b.topSpacing)}\\mathrm{in}`, "s_{mx}"), "Top bar spacing");
+    m(ok(`${num(neg.sTop)}\\mathrm{in}`, "s_{mx}"), neg.layers.cont ? "Top bar spacing, the continuous bars bundled with the pier's" : "Top bar spacing");
   }
 
   if (cdot) {
@@ -810,7 +834,8 @@ function continuitySection(p: {
   m(`d_{sc}\\coloneq h_c-${num(i.connection.y)}\\mathrm{in}=`, undefined, "in");
   m("a_{sc}\\coloneq\\frac{A_{sc}\\cdot f_y}{\\alpha_1\\cdot f'_{cd}\\cdot b_e}=", "The deck in compression", "in");
   m("M_{nsc}\\coloneq A_{sc}\\cdot f_y\\cdot\\left(d_{sc}-\\frac{a_{sc}}{2}\\right)=", undefined, "kip*ft");
-  m(`M_{usc}\\coloneq\\max\\left(0\\mathrm{kip}\\cdot\\mathrm{ft},\\eta\\cdot\\left(M_r+1.75\\cdot M_{LLp}+${pj.Mdc2 < 0 ? "0.9" : "1.25"}\\cdot M_{DC2p}+${pj.Mdw < 0 ? "0.65" : "1.5"}\\cdot M_{DWp}\\right)\\right)=`, "Strength I positive moment at the pier, the dead loads at their minimum factors where they relieve", "kip*ft");
+  m(`M_{usp}\\coloneq\\eta\\cdot\\left(M_r+1.75\\cdot M_{LLp}+${pj.Mdc2 < 0 ? "0.9" : "1.25"}\\cdot M_{DC2p}+${pj.Mdw < 0 ? "0.65" : "1.5"}\\cdot M_{DWp}\\right)=`, "Strength I at the pier, the dead loads at their minimum factors where they relieve", "kip*ft");
+  m("M_{usc}\\coloneq\\max\\left(0\\mathrm{kip}\\cdot\\mathrm{ft},M_{usp}\\right)=", "The positive moment at the pier", "kip*ft");
   m(ok("M_{usc}", "0.9\\cdot M_{nsc}"), "Positive moment connection, strength");
   given(`f_{sc}\\coloneq ${num(Number.isFinite(pj.fs) ? pj.fs : 999, 6)}\\mathrm{ksi}`, `Bar stress at Service I (${num(Math.max(0, pj.Ms), 1)} kip·ft), cracked section with the deck in compression`);
   m(ok("f_{sc}", `${CONNECTION_STRESS}\\mathrm{ksi}`), "Positive moment connection, bar stress at service (AASHTO 5.12.3.3)");

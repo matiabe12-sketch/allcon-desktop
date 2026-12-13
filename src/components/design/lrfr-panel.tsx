@@ -24,6 +24,8 @@ export function LrfrSettingsFields({ value, onChange }: { value: LrfrSettings | 
           <Choice label="Legal and permit distribution" value={s.lanes} options={[{ value: "multi", label: "Multi-lane (BRM 1.3 C)" }, { value: "single", label: "One lane (BRM 1.3 D, with approval)" }]} onChange={set("lanes")} />
           <Toggle label="Emergency vehicles at γL 1.30 (BRM 1.3 L)" value={s.evAt130} onChange={set("evAt130")} />
           <Toggle label="Rate shear (BRM 1.4 M)" value={s.shear} onChange={set("shear")} />
+          <Toggle label="Pedestrians with the vehicles (MBE 6A.2.3.4)" value={!!s.pedestrians} onChange={set("pedestrians")} />
+          <Toggle label="Top-of-girder tension near piers governs (AASHTO 5.12.3.3.6)" value={!!s.topTension} onChange={set("topTension")} />
         </>
       )}
     </>
@@ -33,7 +35,7 @@ export function LrfrSettingsFields({ value, onChange }: { value: LrfrSettings | 
 const where = (a: RatingAt) => (a.at ? `${a.at}: ${a.limit.toLowerCase()}` : `${a.girder}, span ${a.span + 1}, ${fmt(a.x, 1)} ft: ${a.limit.toLowerCase()}`);
 const LEVEL: Record<string, string> = { legal: "Legal", su: "Specialized hauling", ev: "Emergency", permit: "Permit" };
 
-export function LrfrResults({ rating, note }: { rating: LrfrResult; note?: string }) {
+export function LrfrResults({ rating, note }: { rating: Omit<LrfrResult, "longitudinal" | "topTension"> & { longitudinal?: LrfrResult["longitudinal"]; topTension?: LrfrResult["topTension"] }; note?: string }) {
   const q = rating;
   const f = q.factors;
   return (
@@ -94,6 +96,16 @@ export function LrfrResults({ rating, note }: { rating: LrfrResult; note?: strin
             <p className="pt-1 text-muted-foreground">{q.needsPosting ? "The bridge needs posting: the Bridge Rating Engineer decides." : "No posting needed."} SU4–SU7 are rated only when the NRL is under 1.0.</p>
           </div>
           <div className="rounded-md border px-3 py-2">
+            {q.topTension && (
+              <p className={q.topTension.governs && q.topTension.rf < 1 ? "pb-2 text-destructive" : "pb-2 text-muted-foreground"}>
+                Service III tension at the top of the girder near a pier, HL-93 inventory (AASHTO 5.12.3.3.6): RF {q.topTension.rf.toFixed(2)} ({q.topTension.girder} girder, span {q.topTension.span + 1}, {q.topTension.x.toFixed(1)} ft), {q.topTension.bars ? "with bonded bars for the tension" : "without enough bonded bars for the tension"}. {q.topTension.governs ? "Included in the inventory rating." : "Reported only: the pier section is rated as reinforced concrete at strength, the article's alternative."}
+              </p>
+            )}
+            {q.longitudinal && (
+              <p className={q.longitudinal.ok ? "pb-2 text-muted-foreground" : "pb-2 text-destructive"}>
+                Longitudinal reinforcement with the shear, design load (MBE 6A.5.8; AASHTO 5.7.3.5): {q.longitudinal.ok ? "met" : "not met"}, {q.longitudinal.worst.demand.toFixed(0)} kip against {q.longitudinal.worst.capacity.toFixed(0)} kip ({q.longitudinal.worst.girder} girder, span {q.longitudinal.worst.span + 1}).
+              </p>
+            )}
             <p className="font-medium">Overload color code (BRM 1.16)</p>
             <p className="text-lg font-semibold">{q.color.code}</p>
             <p className="text-muted-foreground">
@@ -103,7 +115,7 @@ export function LrfrResults({ rating, note }: { rating: LrfrResult; note?: strin
         </div>
         <p className="text-muted-foreground">
           {note ??
-            "The girder check's own capacities, dead loads, distribution factors and stresses at every point; vehicles moved over the spans with IM 33% (BRM 15-4). Service III is rated for HL-93 inventory only (γL 0.80); BRM 1.3 P lets the legal and permit ratings skip the service limit states. Shear capacity is the design's, worked out at the design's factored forces."}
+            "The girder check's capacities, distribution factors and stresses at every point, worked out with a rating's dead loads (BRM 15-2 and Table 1-1: precast girders 163 pcf, cast-in-place concrete 150 pcf, at least 3 in of asphalt); vehicles moved over the spans with IM 33% (BRM 15-4). Over a pier the negative moment is rated at the pier's centerline on the top layer of the deck's bars (BRM 9A-2 IV). Service III is rated for HL-93 inventory only (γL 0.80), at the bottom of the girder and, near a pier, at its top under the negative moment (AASHTO 5.12.3.3.6); BRM 1.3 P lets the legal and permit ratings skip the service limit states. Shear capacity is the check's, worked out at its factored forces."}
         </p>
       </CardContent>
     </Card>

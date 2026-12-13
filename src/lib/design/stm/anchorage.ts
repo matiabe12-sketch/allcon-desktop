@@ -37,7 +37,12 @@ export type DevelopmentInput = {
 
 export function development(i: DevelopmentInput) {
   const kind = i.kind ?? "straight";
-  material(i.fc, i.fy);
+  // Development by these articles holds for bars up to 100 ksi (AASHTO 5.10.8.1.1, Appendix D5); above 75 ksi a straight
+  // bar needs transverse steel over its length, except in slabs and decks (5.10.8.2.1), and a hook needs ties (5.10.8.2.4).
+  material(i.fc);
+  positive({ fy: i.fy });
+  if (i.fy > 100) throw new DesignError("Bar development is for a yield strength up to 100 ksi (AASHTO 5.4.3.1).");
+  const confiningSteel = i.fy > 75;
   const { db, area: Ab } = bar(i.barSize);
   positive({ "Clear cover": i.clearCover, "Clear spacing": i.clearSpacing });
   if (!Number.isFinite(i.concreteBelow) || i.concreteBelow < 0) throw new DesignError("Give the depth of concrete cast below the bars.");
@@ -90,7 +95,7 @@ export function development(i: DevelopmentInput) {
   const basic = 0.17 * db * (Math.max(0, i.fy - Fh / Ab) / (1.97 * i.fc ** 0.25)) ** 2; // Eq. 5.10.8.2.1a-2
   const modified = basic * castCoat * confinement;
   const required = kind === "straight" ? Math.max(12, modified) : Math.max(8 * db, 6, modified + (kind === "hook" ? radius + db / 2 : 0));
-  return { kind, required, basic, modified, location, coatingFactor, castCoat, confinement, cb, ktr, Fh, radius, mandatoryTies, hook, db };
+  return { kind, required, basic, modified, location, coatingFactor, castCoat, confinement, cb, ktr, Fh, radius, mandatoryTies, confiningSteel, hook, db };
 }
 
 /** The length available from the critical section at the extended nodal zone against the length needed. */

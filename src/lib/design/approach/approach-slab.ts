@@ -1,3 +1,4 @@
+import { shrinkageFy } from "../bar-yield";
 import { BARS, DesignError, flexure, type Bars, type Check } from "../walls/cip";
 import { development } from "../stm/anchorage";
 
@@ -247,7 +248,7 @@ export function designApproachSlab(i: ApproachSlabInputs) {
     ...(worksheetDist ? { advisory: true } : {}),
   });
   const bIn = i.W * 12;
-  const tempRequired = Math.max(0.11, (1.3 * bIn * i.t) / (2 * (bIn + i.t) * i.fy)); // Eq. 5.10.6-1, per face
+  const tempRequired = Math.max(0.11, (1.3 * bIn * i.t) / (2 * (bIn + i.t) * shrinkageFy(i.fy))); // Eq. 5.10.6-1, per face
   const sTemp = Math.min(3 * i.t, 18);
   for (const [id, name, b] of [["temp-long", "Top longitudinal", i.topLong], ["temp-trans", "Top transverse", i.topTrans]] as const) {
     const As = area(b);
@@ -284,7 +285,7 @@ export function designApproachSlab(i: ApproachSlabInputs) {
     const f = flexure({ ...common, Mu: Mus, Ms: Mss, h: i.sleeperT, cover: 3, bars: sleeperBottom(i) });
     add({ id: "sleeper-flexure", name: "Sleeper slab: bottom bars, flexure", demand: Mus, capacity: f.MR, unit: "kip·ft/ft", ref: "AASHTO 5.6.3.2" });
     add({ id: "sleeper-min", name: "Sleeper slab: minimum reinforcement", demand: f.minRequired, capacity: f.MR, unit: "kip·ft/ft", ref: "AASHTO 5.6.3.3" });
-    const sTempS = (1.3 * i.sleeperB * 12 * i.sleeperT) / (2 * (i.sleeperB * 12 + i.sleeperT) * i.fy);
+    const sTempS = (1.3 * i.sleeperB * 12 * i.sleeperT) / (2 * (i.sleeperB * 12 + i.sleeperT) * shrinkageFy(i.fy));
     add({ id: "sleeper-temp", name: "Sleeper slab: bars along it, shrinkage and temperature", demand: Math.max(0.11, sTempS), capacity: area(i.sleeperLong), unit: "in²/ft", ok: area(i.sleeperLong) >= Math.max(0.11, sTempS) && area(i.sleeperLong) <= 0.6, ref: "AASHTO 5.10.6" });
     sleeper = { RDC, RDW, RLL, wS, qu, c, qNet, Mu: Mus, Ms: Mss, f, Pu };
   }

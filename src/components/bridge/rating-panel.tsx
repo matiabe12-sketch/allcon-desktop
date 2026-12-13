@@ -158,7 +158,7 @@ export function RatingPanel({ bridgeId, saved }: { bridgeId: string; saved: bool
           ))}
       </div>
       <p className="text-muted-foreground">
-        Each girder design rates itself from its own capacities, dead loads, distribution factors and stresses; open it to change its ADTT, route, condition or the other settings in its &ldquo;Load rating (LRFR)&rdquo; section, and its calc package has the rating worked out. Hover a value for where it controls. Ratings in tons are truncated to tenths, rating factors to hundredths (BRM 1.14).
+        Each girder design rates itself from its own capacities, distribution factors and stresses, with a rating&rsquo;s dead loads (BRM 15-2 and Table 1-1: precast 163 pcf, cast-in-place 150 pcf, at least 3 in of asphalt); open it to change its ADTT, route, condition or the other settings in its &ldquo;Load rating (LRFR)&rdquo; section, and its calc package has the rating worked out. Hover a value for where it controls. Ratings in tons are truncated to tenths, rating factors to hundredths (BRM 1.14).
       </p>
     </div>
   );

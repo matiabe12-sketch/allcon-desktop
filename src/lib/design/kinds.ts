@@ -388,6 +388,7 @@ export function girderInputs(saved: unknown): GirderInputs {
     haunchMode: s.haunchMode === "computed" || s.haunchMode === "supports" ? s.haunchMode : "given",
     haunchSupport: Number(s.haunchSupport) >= 0 && s.haunchSupport !== null && s.haunchSupport !== undefined ? Number(s.haunchSupport) : undefined,
     deckPanels: s.deckPanels === true,
+    negMomentAt: s.negMomentAt === "pier" || s.negMomentAt === "bearing" ? s.negMomentAt : undefined,
     crossSlope: Number.isFinite(Number(s.crossSlope)) && s.crossSlope !== null && s.crossSlope !== undefined ? Number(s.crossSlope) : 0.02,
     profileOrdinate: Number(s.profileOrdinate) || 0,
     confinement: { ...GIRDER_DEFAULTS.confinement, ...(s.confinement ?? {}) },

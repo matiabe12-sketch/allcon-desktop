@@ -1,3 +1,4 @@
+import { shrinkageFy } from "../bar-yield";
 import { columnSection } from "../piers/column-section";
 import { BARS, DesignError, flexure, type Bars, type Check } from "../walls/cip";
 import { nominalBearing } from "./footing";
@@ -1126,7 +1127,7 @@ export function designAbutment(i: AbutmentInputs) {
       const hb = i.backwallHorizBars ?? { bar: 5, spacing: 12 };
       const bT = i.backwallT * 12;
       const hT = Hb * 12;
-      const AsT = Math.min(0.6, Math.max(0.11, (1.3 * bT * hT) / (2 * (bT + hT) * i.fy)));
+      const AsT = Math.min(0.6, Math.max(0.11, (1.3 * bT * hT) / (2 * (bT + hT) * shrinkageFy(i.fy))));
       add({ id: "backwall-horiz", name: `Backwall: horizontal bars #${hb.bar} @ ${hb.spacing} in each face, shrinkage and temperature`, demand: AsT, capacity: (BARS[hb.bar].area * 12) / hb.spacing, unit: "in²/ft", ref: "AASHTO 5.10.6" });
     }
     // The end diaphragm of a semi-integral abutment (BDM 11.3.2, Figure 11-3) rides on the bearings with the
@@ -1168,7 +1169,7 @@ export function designAbutment(i: AbutmentInputs) {
       add({ id: "semi-jack-bearing", name: `Concrete bearing under a ${jackD} in jack`, demand: P, capacity: 0.7 * 0.85 * i.fc * A1, unit: "kip", ref: "AASHTO 5.6.5 (m = 1)" });
       add({ id: "semi-jack-clear", name: `Clear height under the diaphragm for a ${jackH} in jack and its cribbing`, demand: jackH + 1, capacity: sd.clear, unit: "in", ref: "CDOT BDM 14.5.6, Figure 11-3 (7 in min for 50-ton jacks)" });
       // Vertical bars, each face: the shrinkage and temperature minimum (5.10.6), As ≥ 1.30 b h / (2 (b + h) fy), 0.11 to 0.60 in²/ft.
-      const Ast = Math.min(0.6, Math.max(0.11, (1.3 * b * h) / (2 * (b + h) * i.fy)));
+      const Ast = Math.min(0.6, Math.max(0.11, (1.3 * b * h) / (2 * (b + h) * shrinkageFy(i.fy))));
       add({ id: "semi-vert-min", name: `End diaphragm: vertical bars #${sd.vert.bar} @ ${sd.vert.spacing} in each face, shrinkage and temperature`, demand: Ast, capacity: (BARS[sd.vert.bar].area * 12) / sd.vert.spacing, unit: "in²/ft", ref: "AASHTO 5.10.6" });
       add({ id: "semi-horiz-min", name: "End diaphragm: horizontal bars each face, shrinkage and temperature", demand: Ast, capacity: (BARS[sd.horiz.bar].area * 12) / sd.horiz.spacing, unit: "in²/ft", ref: "AASHTO 5.10.6" });
       // Steel girders (Figure 11-3 note 3): studs on each end carry its share of the bearings' shear and braking into the

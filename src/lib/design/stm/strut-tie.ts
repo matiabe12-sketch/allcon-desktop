@@ -1,3 +1,4 @@
+import { stmFy } from "../bar-yield";
 import { capAlongChecks, type CapAlongResult } from "./cap-along";
 import { capRegions, sectionalDesign, type BentFrame } from "./sectional";
 import { DesignError, type Check } from "../walls/cip";
@@ -192,7 +193,7 @@ export function stmInputs(saved: unknown): StmInputs {
   return {
     component: s.component === "abutment" || s.component === "other" ? s.component : "pier_cap",
     fc: numOr(s.fc, d.fc),
-    fy: numOr(s.fy, d.fy),
+    fy: stmFy(numOr(s.fy, d.fy)), // not over 75 ksi in a strut-and-tie model (AASHTO 5.4.3.1, Appendix D5)
     b: numOr(s.b, d.b),
     outline: Array.isArray(s.outline) ? (s.outline as unknown[]).filter((p): p is Pt => Array.isArray(p) && p.length === 2 && p.every((v) => typeof v === "number" && Number.isFinite(v))).slice(0, 100) : d.outline,
     nodes: list(s.nodes, (n) => ({ label: str(n.label), x: numOr(n.x, 0), y: numOr(n.y, 0) }), 150),

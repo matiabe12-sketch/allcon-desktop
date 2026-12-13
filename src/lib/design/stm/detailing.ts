@@ -67,7 +67,8 @@ export function barLayout(o: { barSize: number; count: number; layers: number; w
 /** A standard hook's least inside bend diameter and tail (5.10.2.1, corrected Table 5.10.2.3-1). */
 export function hookDimensions(barSize: number, angle: 90 | 135 | 180, coating: "uncoated" | "epoxy" | "galvanized" | "dual" = "uncoated", role: "longitudinal" | "transverse" = "longitudinal", fy = 60) {
   const { db } = bar(barSize);
-  if (fy > 75 || (barSize > 14 && fy >= 75)) throw new DesignError("Hooks are implemented for fy up to 75 ksi.");
+  // Table 5.10.2.3-1 holds for every grade, but stirrups and ties of #3 to #5 Grade 80 and 100 bars take 5.0 db.
+  if (fy > 100 || (barSize > 14 && fy >= 75)) throw new DesignError("Hooks are for a yield strength up to 100 ksi, and under 75 ksi for bars larger than #14 (AASHTO 5.10.2.3).");
   let tail: number;
   let multiple: number;
   if (role === "longitudinal") {
@@ -79,7 +80,7 @@ export function hookDimensions(barSize: number, angle: 90 | 135 | 180, coating: 
     if (angle === 90) tail = (barSize <= 5 ? 6 : 12) * db;
     else if (angle === 135) tail = 6 * db;
     else throw new DesignError("Stirrup hooks are 90° or 135°.");
-    multiple = barSize <= 5 ? 4 : 6;
+    multiple = barSize <= 5 ? (fy >= 80 ? 5 : 4) : 6;
   } else throw new DesignError("Stirrup hooks are for #8 bars and smaller.");
   if (coating === "galvanized") multiple = barSize <= 6 ? 6 : barSize <= 11 ? 8 : 10;
   const inside = multiple * db;

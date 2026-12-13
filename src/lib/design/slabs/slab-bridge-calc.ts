@@ -1,5 +1,6 @@
 import type { Line } from "@/lib/calcs/library/templates";
-import { rateSlabBridge } from "./lrfr-slab";
+import { BRM_DEAD } from "../girders/lrfr";
+import { rateSlabBridge, slabRatingInputs } from "./lrfr-slab";
 import { ratingFactorLines, ratingTableLines } from "../girders/lrfr-calc";
 import { checksSummary } from "../checks-summary";
 import { COLOR_NOTE, info, INPUT_COLOR, isInput, num } from "../calc-style";
@@ -159,10 +160,14 @@ export function slabBridgeCalcLines(i: SlabBridgeInputs, title: string): Line[] 
   // The load rating (LRFR), when it's turned on.
   if (i.rating?.on) {
     const q = rateSlabBridge(i, i.rating);
-    lines.push(...ratingFactorLines(q, "Load and Resistance Factor Rating by the AASHTO Manual for Bridge Evaluation, Section 6A.5, with the CDOT Bridge Rating Manual: the interior and edge strips above rated in flexure from their dead loads, strips and resistances; other vehicles take HL-93's strip scaled by their effect over HL-93's on the same beam. Shear isn't rated (AASHTO 5.12.2.1)."));
+    const ri = slabRatingInputs(i);
+    const raised = ri.wearing !== i.wearing || ri.gammaWS !== i.gammaWS;
+    const differs = [...(i.gammaC !== BRM_DEAD.castInPlace ? [`its concrete at ${num(i.gammaC * 1000)} pcf`] : []), ...(raised ? [i.wearing > 0 ? `a wearing surface of ${num(i.wearing, 2)} in at ${num(i.gammaWS * 1000, 3)} pcf` : "no wearing surface"] : [])];
+    const loads = `Loads:- The dead loads take the unit weights of BRM Table 1-1 (BRM 15-2): cast-in-place concrete at ${num(BRM_DEAD.castInPlace * 1000)} pcf. The wearing surface is ${num(ri.wearing, 2)} in at ${num(ri.gammaWS * 1000, 3)} pcf${raised ? `, the ${num(BRM_DEAD.minAsphalt)} in of asphalt that BRM 1.1 requires as a minimum` : ""}.${differs.length ? ` The design takes ${differs.join(" and ")}, so the dead loads of the rating are not those of the design.` : ""}`;
+    lines.push(...ratingFactorLines(q, "Method:- The slab is rated by Load and Resistance Factor Rating (LRFR), following Section 6A.5 of the AASHTO Manual for Bridge Evaluation (MBE) and the CDOT Bridge Rating Manual (BRM), which governs where the two differ (BRM 15-1). The interior and edge strips are rated in flexure from their dead loads, strip widths and resistances. The other vehicles take the strip of HL-93, scaled by their effect over that of HL-93 on the same beam. Shear is not rated (AASHTO 5.12.2.1).", loads));
     const at = (a: { span: number; x: number; limit: string }) => `span ${a.span + 1}, ${num(a.x, 1)} ft: ${a.limit.toLowerCase()}`;
     text(`HL-93 inventory RF ${num(q.hl93.inventory.rf, 2)} at ${at(q.hl93.inventory)}; operating RF ${num(q.hl93.operating.rf, 2)} at ${at(q.hl93.operating)}.`);
-    lines.push(...ratingTableLines(q, `${num(i.wearing, 2)} in`));
+    lines.push(...ratingTableLines(q, `${num(ri.wearing, 2)} in`));
   }
   lines.push(...checksSummary(SLAB_BRIDGE_GROUPS.map((g) => ({ title: g.title, checks: r.checks.filter((c) => g.of(c.id)) }))));
   return lines;

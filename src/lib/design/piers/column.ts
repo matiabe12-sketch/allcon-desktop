@@ -1,3 +1,4 @@
+import { interfaceFy } from "../bar-yield";
 import { bar } from "../stm/aashto";
 import { multiplePresence } from "../stm/cap-loads";
 import { DesignError, type Check } from "../walls/cip";
@@ -482,7 +483,7 @@ export function designColumn(i: ColumnInputs) {
   {
     const VuB = Math.max(...results.filter((x) => x.where === "base").map((x) => Math.hypot(x.VT, x.VL)));
     const Acv = sec.Ag;
-    const Vni = Math.min(0.24 * Acv + 1.0 * (sec.Ast * i.fy + Math.max(0, permP)), 0.25 * i.fc * Acv, 1.5 * Acv);
+    const Vni = Math.min(0.24 * Acv + 1.0 * (sec.Ast * interfaceFy(i.fy) + Math.max(0, permP)), 0.25 * i.fc * Acv, 1.5 * Acv);
     friction = { Acv, Avf: sec.Ast, Pc: Math.max(0, permP), Vni };
     add({ id: "base-friction", name: "Shear friction at the base's construction joint (roughened 0.25 in)", demand: VuB, capacity: 0.9 * Vni, unit: "kip", ref: "AASHTO 5.7.4.3, 5.7.4.4" });
   }

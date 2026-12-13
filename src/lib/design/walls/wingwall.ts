@@ -1,3 +1,4 @@
+import { shrinkageFy } from "../bar-yield";
 import { BARS, DesignError, flexure, type Bars, type Check } from "./cip";
 import { development } from "../stm/anchorage";
 import { hookDimensions } from "../stm/detailing";
@@ -145,7 +146,7 @@ export function designWingwall(i: WingwallInputs) {
   // thick) or 3 h and 18 in. b is the wall's least width along the bars (its height at the tip), h its thickness. The
   // front face's horizontal bars and the vertical bars each face carry no design moment: these are their checks.
   const bT = Math.max(1, Math.min(i.h, i.H)) * 12;
-  const AsTemp = Math.min(0.6, Math.max(0.11, (1.3 * bT * i.t) / (2 * (bT + i.t) * i.fy)));
+  const AsTemp = Math.min(0.6, Math.max(0.11, (1.3 * bT * i.t) / (2 * (bT + i.t) * shrinkageFy(i.fy))));
   const sTempMax = i.t > 18 ? 12 : Math.min(3 * i.t, 18);
   const asOf = (b: Bars) => (BARS[b.bar].area * 12) / b.spacing;
   const called = (b: Bars) => `#${b.bar} @ ${b.spacing} in`;

@@ -46,7 +46,7 @@ export const PLAN_INPUTS: Record<string, { label: string; group: string; schema:
   fws: { label: "Future wearing surface", group: "Loads", schema: nonneg, hint: "psf" },
   diaphragms: { label: "Intermediate diaphragms per span", group: "Loads", schema: z.number().int().min(0), hint: "" },
   diaphragmWeight: { label: "Diaphragm weight on an interior girder", group: "Loads", schema: nonneg, hint: "kip each" },
-  pierBars: { label: "Deck bars over the piers", group: "Continuity", schema: z.object({ topBar: bar, topSpacing: pos, botBar: bar, botSpacing: pos, coverTop: nonneg, coverBottom: nonneg }), hint: "{ topBar, topSpacing, botBar, botSpacing (in), coverTop, coverBottom (in) }" },
+  pierBars: { label: "Deck bars over the piers", group: "Continuity", schema: z.object({ topBar: bar, topSpacing: pos, contBar: bar.optional(), contSpacing: nonneg.optional(), botBar: bar, botSpacing: nonneg, coverTop: nonneg, coverBottom: nonneg }), hint: "{ topBar, topSpacing (in; the bars added over the pier), contBar, contSpacing (in; the deck's continuous top bars bundled with them, omitted if they stop), botBar, botSpacing (in; 0: no bottom mat, as over precast deck panels), coverTop, coverBottom (in) }" },
   connection: { label: "Positive moment connection", group: "Continuity", schema: z.object({ count: z.number().int().min(0), bar, y: nonneg }), hint: "{ count per girder, bar, y (in above the girder's bottom) }" },
 };
 

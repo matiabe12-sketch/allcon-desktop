@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { DEFAULT_SETTINGS, evaluateSheet, type SheetItem, type Value } from "@/lib/calcs/evaluate";
 import { layout } from "@/lib/calcs/library/templates";
 import { readingOrder } from "@/lib/calcs/types";
-import { colorCode, INTERSTATE_LEGAL, legalGamma, LRFR_DEFAULTS, permitGamma, rateGirder, ratingVehicles, weightRatio } from "./lrfr";
+import { colorCode, INTERSTATE_LEGAL, legalGamma, LRFR_DEFAULTS, permitGamma, rateGirder, ratingDesign, ratingVehicles, weightRatio } from "./lrfr";
 import { lrfrCalcLines } from "./lrfr-calc";
 import { designGirder, GIRDER_DEFAULTS, type GirderInputs } from "./prestressed";
 
@@ -88,11 +88,52 @@ describe("LRFR of the default girder", () => {
     expect(rc.hl93.inventory.rf).toBeGreaterThan(0);
     expect([rc.hl93.inventoryStrength.limit, ...rc.ratings.map((v) => v.rf.limit)].some((l) => /negative/.test(l))).toBe(true);
   });
+
+  it("leaves the pedestrians out of the design load's rating unless asked (MBE 6A.2.3.4)", () => {
+    // A sidewalk's pedestrians ride with the vehicles in the design check (3.6.1.6); a rating takes the vehicles alone.
+    const g: GirderInputs = { ...GIRDER_DEFAULTS, sidewalk: { width: 0, dc: 0.2, pl: 0.15 } };
+    const r = designGirder(g);
+    const mid = r.spans[0].interior.stations.reduce((p, s) => (s.Mll > p.Mll ? s : p));
+    expect(mid.pl!.M).toBeCloseTo((0.15 * mid.x * (GIRDER_DEFAULTS.L - mid.x)) / 2, 0);
+    const without = rateGirder(g, r, { ...ON, shear: false });
+    const withPl = rateGirder(g, r, { ...ON, shear: false, pedestrians: true });
+    expect(without.hl93.operating.rf).toBeGreaterThan(withPl.hl93.operating.rf);
+    // The legal trucks never carried them: the same either way.
+    expect(without.ratings[0].rf.rf).toBeCloseTo(withPl.ratings[0].rf.rf, 9);
+    // Strength, by hand, with the vehicles alone.
+    const st = without.hl93.inventoryStrength;
+    const at = r.spans[st.span][st.girder].stations.find((s) => s.x === st.x)!;
+    expect(st.rf).toBeCloseTo((at.phiMn - 1.25 * (at.Mg + at.Mdeck + at.Mdc2) - 1.5 * at.Mdw) / (1.75 * (at.Mll - at.pl!.M)), 6);
+  });
+
+  it("puts the legal and permit trucks on the beam the design load is on: the simple span too only where a joint isn't fully effective", () => {
+    // Girders 90 days old at continuity under CDOT's criteria: the joints fully effective (BDM 5.7.3), no simple-span envelope.
+    const base: GirderInputs = { ...GIRDER_DEFAULTS, criteria: "cdot", tContinuity: 90, extraSpans: [{ L: GIRDER_DEFAULTS.L, strands: null, harped: null }] };
+    const full = designGirder(base);
+    const env = designGirder({ ...base, continuity: "envelope" });
+    expect(full.restraint!.interior.effective.every(Boolean)).toBe(true);
+    expect(env.restraint!.interior.effective[1]).toBe(false);
+    const type3 = (r: ReturnType<typeof designGirder>, i: GirderInputs) => {
+      const interior = rateGirder(i, { ...r, spans: r.spans.map((sp) => ({ ...sp, exterior: sp.interior })) }, { ...ON, shear: false });
+      return interior.ratings.find((v) => v.name === "CO Type 3")!;
+    };
+    const a = type3(full, base);
+    const b = type3(env, { ...base, continuity: "envelope" });
+    // Positive flexure governs both; the continuous beam's truck moment is the smaller, so its rating is the higher,
+    // by the same share as HL-93's own (the design check takes the two the same way).
+    expect(a.rf.limit).toMatch(/positive/);
+    expect(a.rf.rf).toBeGreaterThan(b.rf.rf * 1.1);
+    const mid = (r: ReturnType<typeof designGirder>) => r.spans[0].interior.stations.reduce((p, s) => (s.Mll > p.Mll ? s : p)).Mll;
+    expect(mid(env) / mid(full)).toBeGreaterThan(1.1);
+  });
 });
 
 describe("the LRFR calc chapter", () => {
   it("works out with no errors and agrees with the engine", () => {
     const i = { ...GIRDER_DEFAULTS, rating: ON };
+    // The chapter rates the girder check worked out with the rating's dead loads (BRM 1.1 and Table 1-1).
+    const rd = ratingDesign(i, simple);
+    const q = rateGirder(rd.inputs, rd.design, ON);
     const regions = readingOrder(layout(lrfrCalcLines(i, simple), { x: 0, y: 0 }));
     const items = regions.flatMap((r): SheetItem[] => (r.kind === "text" || r.kind === "image" ? [] : [r as SheetItem]));
     const values = new Map<string, Value>();
@@ -103,5 +144,21 @@ describe("the LRFR calc chapter", () => {
     expect(value("RF_{inv}")).toBeCloseTo(q.hl93.inventoryStrength.rf, 3);
     expect(value("RF_{svc}")).toBeCloseTo(q.hl93.inventoryService.rf, 3);
     expect(value("RF_{op}")).toBeCloseTo(q.hl93.operating.rf, 1);
+  });
+
+  it("with a sidewalk, works the design load out for the vehicles alone, as the engine rates it", () => {
+    const i: GirderInputs = { ...GIRDER_DEFAULTS, sidewalk: { width: 0, dc: 0.2, pl: 0.15 }, rating: ON };
+    const d = designGirder(i);
+    // The chapter rates the girder check worked out with the rating's dead loads (BRM 1.1 and Table 1-1).
+    const rd = ratingDesign(i, d);
+    const rated = rateGirder(rd.inputs, rd.design, ON);
+    const regions = readingOrder(layout(lrfrCalcLines(i, d), { x: 0, y: 0 }));
+    const items = regions.flatMap((r): SheetItem[] => (r.kind === "text" || r.kind === "image" ? [] : [r as SheetItem]));
+    const values = new Map<string, Value>();
+    const results = evaluateSheet(items, DEFAULT_SETTINGS, values);
+    expect(regions.filter((r) => results.get(r.id)?.kind === "error")).toEqual([]);
+    const value = (start: string) => values.get(regions.find((x) => x.kind === "math" && x.latex.startsWith(start))!.id) as number;
+    expect(value("RF_{inv}")).toBeCloseTo(rated.hl93.inventoryStrength.rf, 2);
+    expect(value("RF_{svc}")).toBeCloseTo(rated.hl93.inventoryService.rf, 2);
   });
 });

@@ -14,7 +14,7 @@ import { cn } from "@/lib/utils";
 import { ChecksBanner, ChecksTable, Choice, DesignErrorCard, DesignHeader, Field, fmt, KeyValues, Section, Toggle } from "./design-kit";
 import { TakeoffPanel } from "./takeoff-panel";
 import { LrfrResults, LrfrSettingsFields } from "./lrfr-panel";
-import { rateGirder } from "@/lib/design/girders/lrfr";
+import { rateGirder, ratingDesign } from "@/lib/design/girders/lrfr";
 import { BridgeElevation, GirderElevation, GirderSketch, HandlingSketch } from "./girder-sketch";
 import { FromPlansPanel } from "./from-plans-panel";
 import { BridgeSectionSketch } from "./bridge-section-sketch";
@@ -143,7 +143,9 @@ export function GirderEditor({ design, projects }: { design: { id: string; name:
   const rating = useMemo(() => {
     if (!r || !inputs.rating?.on) return null;
     try {
-      return rateGirder(inputs, r, inputs.rating);
+      // With a rating's dead loads (CDOT BRM 15-2, 1.1 and Table 1-1): the girder check worked out again where they differ.
+      const rd = ratingDesign(inputs, r);
+      return rateGirder(rd.inputs, rd.design, inputs.rating);
     } catch {
       return null;
     }
@@ -398,6 +400,15 @@ export function GirderEditor({ design, projects }: { design: { id: string; name:
                 <Field label="Girder age when continuity is made" unit="days" value={inputs.tContinuity} onChange={set("tContinuity")} hint="The diaphragms cast; not before the deck" />
                 <Field label="Pier centerline to the bearings" unit="ft" value={inputs.pierBearingOffset} onChange={set("pierBearingOffset")} step={0.05} hint="The continuous beam spans to the piers' centerlines" />
                 <Choice
+                  label={inputs.criteria === "cdot" ? "Negative moment taken at (CDOT BDM 5.5.1.7)" : "Negative moment taken at"}
+                  value={inputs.negMomentAt ?? (inputs.criteria === "cdot" ? "pier" : "bearing")}
+                  options={[
+                    { value: "pier", label: inputs.criteria === "cdot" ? "Pier centerline (pin detail)" : "Pier centerline" },
+                    { value: "bearing", label: inputs.criteria === "cdot" ? "Bearings (integral pier)" : "Bearings' centerline" },
+                  ]}
+                  onChange={set("negMomentAt")}
+                />
+                <Choice
                   label="After continuity"
                   value={inputs.continuity ?? "auto"}
                   options={[
@@ -421,12 +432,48 @@ export function GirderEditor({ design, projects }: { design: { id: string; name:
                   />
                 )}
                 <p className="pt-2 pb-1 text-xs text-muted-foreground">Deck bars over the piers (longitudinal)</p>
-                <BarChoice label="Top mat" bar={inputs.pierBars.topBar} onBar={(topBar) => setInputs((s) => ({ ...s, pierBars: { ...s.pierBars, topBar } }))} />
-                <Field label="Top mat spacing" unit="in" value={inputs.pierBars.topSpacing} onChange={(topSpacing) => setInputs((s) => ({ ...s, pierBars: { ...s.pierBars, topSpacing } }))} step={0.5} />
-                <BarChoice label="Bottom mat" bar={inputs.pierBars.botBar} onBar={(botBar) => setInputs((s) => ({ ...s, pierBars: { ...s.pierBars, botBar } }))} />
-                <Field label="Bottom mat spacing" unit="in" value={inputs.pierBars.botSpacing} onChange={(botSpacing) => setInputs((s) => ({ ...s, pierBars: { ...s.pierBars, botSpacing } }))} step={0.5} />
-                <Field label="Top cover (from the deck's top as cast)" unit="in" value={inputs.pierBars.coverTop} onChange={(coverTop) => setInputs((s) => ({ ...s, pierBars: { ...s.pierBars, coverTop } }))} step={0.25} />
-                <Field label="Bottom cover" unit="in" value={inputs.pierBars.coverBottom} onChange={(coverBottom) => setInputs((s) => ({ ...s, pierBars: { ...s.pierBars, coverBottom } }))} step={0.25} />
+                <BarChoice label="Top mat: bars added over the pier" bar={inputs.pierBars.topBar} onBar={(topBar) => setInputs((s) => ({ ...s, pierBars: { ...s.pierBars, topBar } }))} />
+                <Field label="Their spacing" unit="in" value={inputs.pierBars.topSpacing} onChange={(topSpacing) => setInputs((s) => ({ ...s, pierBars: { ...s.pierBars, topSpacing } }))} step={0.5} />
+                <Field label="Deck bars' yield strength (0: the girder bars')" unit="ksi" value={inputs.pierBars.fy ?? 0} onChange={(fy) => setInputs((s) => ({ ...s, pierBars: { ...s.pierBars, fy } }))} step={5} />
+                <Toggle
+                  label="Their lengths given (alternate bars staggered)"
+                  value={(inputs.pierBars.shortLength ?? 0) > 0}
+                  onChange={(on) => setInputs((s) => ({ ...s, pierBars: { ...s.pierBars, shortLength: on ? 20 : 0, longLength: on ? 40 : 0 } }))}
+                />
+                {(inputs.pierBars.shortLength ?? 0) > 0 && (
+                  <>
+                    <Field label="From the pier's centerline: the shorter side" unit="ft" value={inputs.pierBars.shortLength ?? 0} onChange={(shortLength) => setInputs((s) => ({ ...s, pierBars: { ...s.pierBars, shortLength } }))} step={0.5} />
+                    <Field label="The longer side" unit="ft" value={inputs.pierBars.longLength ?? 0} onChange={(longLength) => setInputs((s) => ({ ...s, pierBars: { ...s.pierBars, longLength } }))} step={0.5} />
+                  </>
+                )}
+                <Toggle
+                  label="Deck's continuous top bars counted with them (bundled)"
+                  value={(inputs.pierBars.contSpacing ?? 0) > 0}
+                  onChange={(on) => setInputs((s) => ({ ...s, pierBars: { ...s.pierBars, contBar: s.pierBars.contBar ?? 4, contSpacing: on ? 6 : 0 } }))}
+                />
+                {(inputs.pierBars.contSpacing ?? 0) > 0 && (
+                  <>
+                    <BarChoice label="Continuous top bars" bar={inputs.pierBars.contBar ?? 4} onBar={(contBar) => setInputs((s) => ({ ...s, pierBars: { ...s.pierBars, contBar } }))} />
+                    <Field label="Their spacing" unit="in" value={inputs.pierBars.contSpacing ?? 0} onChange={(contSpacing) => setInputs((s) => ({ ...s, pierBars: { ...s.pierBars, contSpacing } }))} step={0.5} />
+                  </>
+                )}
+                <Field label="Top cover to these bars (from the deck's top as cast)" unit="in" value={inputs.pierBars.coverTop} onChange={(coverTop) => setInputs((s) => ({ ...s, pierBars: { ...s.pierBars, coverTop } }))} step={0.125} />
+                {inputs.criteria === "cdot" && inputs.deckPanels ? (
+                  <p className="py-1 text-xs text-muted-foreground">Bottom mat: not counted, deck panels are permitted (CDOT BDM 5.5.1.7).</p>
+                ) : (
+                  <>
+                    <Toggle label="Bottom mat counted" value={inputs.pierBars.botSpacing > 0} onChange={(on) => setInputs((s) => ({ ...s, pierBars: { ...s.pierBars, botSpacing: on ? 6 : 0 } }))} />
+                    {inputs.pierBars.botSpacing > 0 && (
+                      <>
+                        <BarChoice label="Bottom mat" bar={inputs.pierBars.botBar} onBar={(botBar) => setInputs((s) => ({ ...s, pierBars: { ...s.pierBars, botBar } }))} />
+                        <Field label="Bottom mat spacing" unit="in" value={inputs.pierBars.botSpacing} onChange={(botSpacing) => setInputs((s) => ({ ...s, pierBars: { ...s.pierBars, botSpacing } }))} step={0.5} />
+                        <Field label="Bottom cover" unit="in" value={inputs.pierBars.coverBottom} onChange={(coverBottom) => setInputs((s) => ({ ...s, pierBars: { ...s.pierBars, coverBottom } }))} step={0.25} />
+                      </>
+                    )}
+                    {inputs.criteria === "cdot" && <p className="py-1 text-xs text-muted-foreground">Count the bottom mat only where the plans prohibit stay-in-place deck forms (CDOT BDM 9.6.2).</p>}
+                  </>
+                )}
+                {inputs.rating?.on && <p className="py-1 text-xs text-muted-foreground">The rating counts the top mat alone, at the pier&apos;s centerline (CDOT BRM 9A-2 IV).</p>}
                 <p className="pt-2 pb-1 text-xs text-muted-foreground">Positive moment connection (bars from each girder&apos;s bottom into the diaphragm)</p>
                 <Field label="Bars per girder" value={inputs.connection.count} onChange={(v) => setInputs((s) => ({ ...s, connection: { ...s.connection, count: Math.max(0, Math.round(v)) } }))} step={2} />
                 <BarChoice label="Bar size" bar={inputs.connection.bar} onBar={(bar) => setInputs((s) => ({ ...s, connection: { ...s.connection, bar } }))} />

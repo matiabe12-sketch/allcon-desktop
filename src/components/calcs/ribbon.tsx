@@ -585,8 +585,8 @@ function HeaderFields({ doc }: { doc: CalcDocument }) {
     ["project", "Project"],
     ["title", "Subject"],
     ["number", "Calc no."],
-    ["by", "By"],
-    ["checked", "Checked"],
+    ["by", "Rated by"],
+    ["checked", "Checker"],
     ["date", "Date"],
   ];
   return (

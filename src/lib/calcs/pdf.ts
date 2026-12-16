@@ -183,8 +183,8 @@ function drawHeader(s: Sheet, data: CalcData, page: number, pages: number) {
   cell("Calc no.", h.number, xs[2], xs[3], top);
   cell("Sheet", `${page} of ${pages}`, xs[3], xs[4], top);
   cell("Subject", h.title, xs[0], xs[1], top + rowH);
-  cell("By", h.by, xs[1], xs[2], top + rowH);
-  cell("Checked", h.checked, xs[2], xs[3], top + rowH);
+  cell("Rated by", h.by, xs[1], xs[2], top + rowH);
+  cell("Checker", h.checked, xs[2], xs[3], top + rowH);
   cell("Date", h.date, xs[3], xs[4], top + rowH);
 }
 

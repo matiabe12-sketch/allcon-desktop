@@ -803,7 +803,7 @@ export function Worksheet({
   );
 }
 
-/** The calc paper's header, on every page: project, title, number, by, checked, date, page. */
+/** The calc paper's header, on every page: project, title, number, rated by, checker, date, page. */
 function PageHeader({ header, page, pages, left, right }: { header: Header; page: number; pages: number; left: number; right: number }) {
   const cell = "border border-neutral-400 px-1.5 py-0.5 align-top";
   const label = "block text-[8px] uppercase tracking-wide text-neutral-500";
@@ -830,11 +830,11 @@ function PageHeader({ header, page, pages, left, right }: { header: Header; page
             {header.title || " "}
           </td>
           <td className={cn(cell, "w-28")}>
-            <span className={label}>By</span>
+            <span className={label}>Rated by</span>
             {header.by || " "}
           </td>
           <td className={cell}>
-            <span className={label}>Checked</span>
+            <span className={label}>Checker</span>
             {header.checked || " "}
           </td>
           <td className={cell}>

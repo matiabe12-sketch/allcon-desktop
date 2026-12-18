@@ -489,7 +489,7 @@ export function DtRatingEditor({ design, projects }: { design: { id: string; nam
             </Section>
             <Section title="Review">
               <label className="block py-1 text-xs">
-                <span className="text-muted-foreground">Items for review (one per line)</span>
+                <span className="text-muted-foreground">Assumptions and inspection findings (one per line)</span>
                 <textarea value={i.review.items.join("\n")} onChange={(e) => up("review")({ items: e.target.value.split("\n") })} rows={4} className="mt-1 w-full rounded-md border border-input bg-transparent p-2 text-xs" />
               </label>
               <label className="block py-1 text-xs">

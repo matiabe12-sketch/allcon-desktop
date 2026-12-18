@@ -11,7 +11,7 @@ const ftInText = (inches: number) => {
 
 // The double-tee load rating as a Calcs worksheet, in the order of CDOT's supplemental calcs:
 // materials, the prestressing steel, stress limits, dead loads, distribution, live load, the ratings
-// and posting, then the items for review. The moving-load moments and the
+// and posting, then the assumptions and inspection findings. The moving-load moments and the
 // section properties come from ALLCON's analysis as given values; every step from them is live math.
 
 const kft = "\\mathrm{kip}\\cdot\\mathrm{ft}";
@@ -257,7 +257,7 @@ function methodNote(i: DtInputs, r: ReturnType<typeof rateDoubleTee>, text: (t: 
         ? "Shear is rated (SSHB 9.20)."
         : r.shearRequired.length
           ? `Shear is not rated, but BRM 1.4 requires it: ${r.shearRequired.join("; ")}.`
-          : `Shear is not rated: the bridge was built in ${i.bridge.yearBuilt}, before 2002, its superstructure condition is ${i.bridge.nbiSuper} (5 or more) and it shows no visible signs of shear distress, so BRM 1.4(O) allows the shear rating to be ignored with the Bridge Rating Engineer's approval. The inspection findings at the girder ends are listed under the items for review for that decision; without visible shear distress, a field load test for shear is not required either (BRM 1.7, note 3).`
+          : `Shear is not rated: the bridge was built in ${i.bridge.yearBuilt}, before 2002, its superstructure condition is ${i.bridge.nbiSuper} (5 or more) and it shows no visible signs of shear distress, so BRM 1.4(O) allows the shear rating to be ignored with the Bridge Rating Engineer's approval. The inspection findings at the girder ends are listed under the assumptions and inspection findings for that decision; without visible shear distress, a field load test for shear is not required either (BRM 1.7, note 3).`
     }`,
   );
   text(
@@ -277,7 +277,7 @@ function methodNote(i: DtInputs, r: ReturnType<typeof rateDoubleTee>, text: (t: 
     );
   if (back && i.deck.present)
     text(
-      "Deck:- The deck, the precast flange with its cast-in-place topping, is not rated by calculation: with no plans its reinforcement is unknown. It is rated by field inspection under BRM 1.7.2(B), as a concrete deck without plans in condition 5 or better with no distress due to load: 36 T inventory and 40 T operating for the design vehicle. MBE 6.1.5.1 likewise holds that stringer-supported concrete decks carrying normal traffic satisfactorily need not be routinely evaluated for load capacity. The deck's condition and its dead-load history (BRM 1.7.2(B) asks that the dead loads have not changed for an appreciable period) are given under the items for review.",
+      "Deck:- The deck, the precast flange with its cast-in-place topping, is not rated by calculation: with no plans its reinforcement is unknown. It is rated by field inspection under BRM 1.7.2(B), as a concrete deck without plans in condition 5 or better with no distress due to load: 36 T inventory and 40 T operating for the design vehicle. MBE 6.1.5.1 likewise holds that stringer-supported concrete decks carrying normal traffic satisfactorily need not be routinely evaluated for load capacity. The deck's condition and its dead-load history (BRM 1.7.2(B) asks that the dead loads have not changed for an appreciable period) are given under the assumptions and inspection findings.",
     );
   const cond = i.condition;
   if (r.condition.active) {
@@ -965,10 +965,10 @@ export function dtRatingCalcLines(i: DtInputs, title: string, figures?: { sectio
     lines.push({ region: figures.comparison });
   }
 
-  // 11. Review
+  // 11 (12 with a back-calculation). Assumptions and inspection findings
   const items = i.review.items.filter((t) => t.trim());
   if (items.length || i.review.assumption.trim()) {
-    text(`${back ? 12 : 11}. Items for review`, "subheading");
+    text(`${back ? 12 : 11}. Assumptions and inspection findings`, "subheading");
     if (i.review.assumption.trim()) text(i.review.assumption.trim());
     for (const t of items) text(`• ${t.trim()}`);
   }

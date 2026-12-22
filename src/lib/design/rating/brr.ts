@@ -293,7 +293,10 @@ export type BrrComparisonRow =
 /**
  * The reason for a difference of BRR_NOTE_AT or more. Our rating with the pedestrian load scaled like
  * the truck: RF = (C − A1·D) / (A2·(L + ped)) instead of (C − A1·D − A2·ped) / (A2·L), i.e. with p =
- * ped / L, (ours + p) / (1 + p). It explains the difference when it lands at least halfway to BrR's.
+ * ped / L, (ours + p) / (1 + p): above ours below a rating factor of 1, below ours above it. It
+ * explains the difference when it moves toward BrR's and lands at least halfway there, or leaves less
+ * than BRR_NOTE_AT (a smaller difference of another kind can sit on top, as on a girder with no
+ * pedestrians).
  */
 function reasonFor(r: DtRating, name: string, girder: string, ours: number, brr: number): BrrReason | null {
   if (Math.abs((brr - ours) / ours) < BRR_NOTE_AT) return null;
@@ -301,7 +304,10 @@ function reasonFor(r: DtRating, name: string, girder: string, ours: number, brr:
   if (m && m.ped > 0 && m.LL > 0) {
     const p = m.ped / m.LL;
     const scaled = (ours + p) / (1 + p);
-    if (Math.abs(brr - scaled) <= Math.abs(brr - ours) / 2) return { kind: "ped", scaled };
+    const toward = Math.sign(scaled - ours) === Math.sign(brr - ours);
+    const halfway = Math.abs(brr - scaled) <= Math.abs(brr - ours) / 2;
+    const rest = Math.abs((brr - scaled) / scaled) < BRR_NOTE_AT;
+    if (toward && (halfway || rest)) return { kind: "ped", scaled };
   }
   return { kind: "other" };
 }

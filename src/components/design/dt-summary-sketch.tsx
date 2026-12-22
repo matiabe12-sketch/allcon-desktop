@@ -316,7 +316,7 @@ export function BrrComparisonTable({ cmp, df, source }: { cmp: ReturnType<typeof
     const ex = ped.reduce((a, b) => (Math.abs(b.diff) > Math.abs(a.diff) ? b : a));
     const sc = ex.reason as Extract<BrrReason, { kind: "ped" }>;
     notes.push(
-      `a  Pedestrian load: BrR applies it as part of the live load, so it is multiplied by the rating factor with the truck; these calculations apply it once at its full value. With it scaled the same way, these calculations give ${f3(sc.scaled)} for ${ex.name} on ${ex.girder} (BrR ${f3(ex.brr)}). The difference grows with the rating factor.`,
+      `a  Pedestrian load: BrR applies it as part of the live load, so it is multiplied by the rating factor with the truck; these calculations apply it once at its full value. With it scaled the same way, these calculations give ${f3(sc.scaled)} for ${ex.name} on ${ex.girder} (BrR ${f3(ex.brr)}). BrR rates higher below a rating factor of 1 and lower above it, more the further it is from 1.`,
     );
   }
   if (other.length) {

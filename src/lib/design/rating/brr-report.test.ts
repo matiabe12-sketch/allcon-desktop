@@ -154,8 +154,37 @@ describe("a difference from the pedestrian load is explained, not flagged as an 
     const [a, b] = c.done;
     expect(a.reason).toMatchObject({ kind: "ped" });
     expect(Math.abs((a.reason as { scaled: number }).scaled - scaled)).toBeLessThan(1e-9);
-    // G3 rated 10% higher in BrR: the pedestrian load can only make BrR lower: no known difference explains it.
+    // G3 rated 10% higher in BrR at an operating rating above 1, where scaling the pedestrian load makes
+    // BrR lower: no known difference explains it.
     expect(b.reason).toEqual({ kind: "other" });
     expect(c.noted).toBe(2);
+  });
+});
+
+describe("the pedestrian load with a smaller difference of another kind on top", () => {
+  // As on AUR08 G2 at HS-20 inventory: scaling the pedestrian load moves this calc toward BrR, and what is
+  // left is under the 3% that gets a note, even though it isn't halfway (the rest is the same small
+  // difference a girder with no pedestrians shows).
+  const i = { ...TELLRD, loads: { ...TELLRD.loads, pedestrians: true, pedWidth: 5 } };
+  const r = rateDoubleTee(i);
+  const v = r.ratings.find((x) => x.name === "HS-20")!;
+  const ours = v.per.find((x) => x.g === "G2")!.inv.inv;
+  const m = r.midspan.find((x) => x.name === "HS-20")!.per.find((x) => x.g === "G2")!;
+  const p = m.ped / m.LL;
+  const scaled = (ours + p) / (1 + p);
+  it("is put down to the pedestrian load", () => {
+    const rest = 0.028 * Math.sign(scaled - ours);
+    const brr = scaled * (1 + rest);
+    const gap = Math.abs(scaled - ours) / ours;
+    expect(gap).toBeGreaterThan(0.002);
+    expect(Math.abs(brr - scaled)).toBeGreaterThan(Math.abs(brr - ours) / 2); // not halfway
+    expect(Math.abs((brr - ours) / ours)).toBeGreaterThanOrEqual(0.03);
+    const c = compareBrr(r, `Vehicle\tLevel\tRating Factor\tGirder\nHS-20\tInventory\t${brr.toFixed(4)}\tG2`);
+    expect(c.done[0].reason).toMatchObject({ kind: "ped" });
+  });
+  it("isn't, when BrR is off the other way", () => {
+    const brr = ours * (1 - 0.05 * Math.sign(scaled - ours));
+    const c = compareBrr(r, `Vehicle\tLevel\tRating Factor\tGirder\nHS-20\tInventory\t${brr.toFixed(4)}\tG2`);
+    expect(c.done[0].reason).toEqual({ kind: "other" });
   });
 });
